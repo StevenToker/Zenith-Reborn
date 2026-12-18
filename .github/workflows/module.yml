@@ -1,0 +1,51 @@
+name: Build Zenith modules
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Also attach the module zips to this existing Release (e.g. v1.4). Empty = artifact only"
+        required: false
+        default: ""
+        type: string
+  push:
+    paths:
+      - "module/**"
+      - "module-perf/**"
+      - ".github/workflows/module.yml"
+
+jobs:
+  module:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check scripts
+        run: |
+          for f in module/*.sh module-perf/*.sh; do sh -n "$f" && echo "ok $f"; done
+
+      - name: Package
+        run: |
+          mkdir -p out
+          pack() {
+            VER=$(sed -n 's/^version=//p' "$1/module.prop")
+            ZIP="out/$2-$VER.zip"
+            (cd "$1" && zip -r9 "../$ZIP" . -x '*.git*')
+            unzip -l "$ZIP"
+          }
+          pack module Zenith-Control
+          pack module-perf Zenith-Performance
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zenith-modules
+          path: out/*.zip
+
+      - name: Attach to Release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" out/*.zip --clobber --repo "$GITHUB_REPOSITORY"

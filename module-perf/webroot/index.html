@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zenith Performance</title>
+<style>
+  :root {
+    --bg: #0f1412; --card: #18201d; --line: #26302c; --text: #e8efe9; --muted: #93a39a;
+    --accent: #3ddc84; --warn: #f2b84b; --off: #55625b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding: calc(16px + env(safe-area-inset-top)) 14px 40px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 14px; margin-bottom: 12px; }
+  .state { display: flex; align-items: center; gap: 12px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--off); flex: none; }
+  .dot.on { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .dot.warn { background: var(--warn); }
+  .big { font-size: 17px; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: #121916; border-radius: 10px; padding: 8px 6px; text-align: center; }
+  .stat b { display: block; font-size: 16px; }
+  .stat span { color: var(--muted); font-size: 11px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--off); border-radius: 30px; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px;
+                   background: #fff; border-radius: 50%; transition: .2s; }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(20px); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .val { color: var(--accent); font-weight: 600; }
+  .apps { max-height: 320px; overflow: auto; margin-top: 8px; }
+  .app { display: flex; align-items: center; gap: 10px; padding: 7px 2px; font-size: 13px; word-break: break-all; }
+  .app input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+  input[type=search] { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line);
+                       background: #121916; color: var(--text); font-size: 14px; }
+  button { background: var(--accent); color: #062312; border: 0; border-radius: 10px; padding: 10px 14px;
+           font-weight: 600; font-size: 14px; width: 100%; margin-top: 10px; }
+  .note { color: var(--muted); font-size: 12px; }
+  .err { color: var(--warn); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .seg button { margin: 0; background: #121916; color: var(--text); border: 1px solid var(--line); }
+  .seg button.sel { background: var(--accent); color: #062312; border-color: var(--accent); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <h1>Zenith Performance</h1>
+  <div class="sub" id="kernel">Performance mode · POCO X8 Pro Max (dash)</div>
+
+  <div class="card">
+    <div class="state">
+      <div class="dot" id="dot"></div>
+      <div>
+        <div class="big" id="stateText">Loading…</div>
+        <div class="note" id="stateNote"></div>
+      </div>
+    </div>
+    <div class="grid3" id="cpus"></div>
+  </div>
+
+  <div class="card">
+    <b>Mode</b>
+    <div class="seg">
+      <button id="m_off">Off</button>
+      <button id="m_auto">Auto (games)</button>
+      <button id="m_on">On</button>
+    </div>
+    <div class="row">
+      <div><b>CPU minimum speed</b><p><span class="val" id="levelVal">70</span>% of the stock maximum. The maximum is not changed.</p></div>
+    </div>
+    <input type="range" id="level" min="30" max="100" step="5" value="70">
+    <div class="row">
+      <div><b>Heat guard</b><p>Pause at <span class="val" id="tempVal">45</span>°C battery temperature</p></div>
+    </div>
+    <input type="range" id="max_temp" min="35" max="50" step="1" value="45">
+  </div>
+
+  <div class="card">
+    <b>Games</b>
+    <p class="note">Games are detected automatically. Add other apps here. This list is shared by Zenith Control and Zenith Performance.</p>
+    <input type="search" id="filter" placeholder="Search apps…">
+    <div class="apps" id="apps"><div class="note">Loading apps…</div></div>
+    <button id="saveGames">Save games</button>
+  </div>
+
+  <p class="note">Higher speed means more heat and battery use. Everything goes back to stock when the mode is off.</p>
+  <p class="note err" id="err"></p>
+
+<script>
+const RP = "sh /data/adb/modules/zenith_performance/perf.sh";
+let cbId = 0, games = new Set(), allApps = [];
+
+function exec(cmd) {
+  return new Promise((resolve) => {
+    if (typeof ksu === "undefined" || !ksu.exec) { resolve({ code: 1, out: "", err: "Open this page from KernelSU Manager" }); return; }
+    const cb = "rp_cb_" + (++cbId);
+    window[cb] = (code, out, err) => { delete window[cb]; resolve({ code, out: out || "", err: err || "" }); };
+    try { ksu.exec(cmd, "{}", cb); } catch (e) { delete window[cb]; resolve({ code: 1, out: "", err: String(e) }); }
+  });
+}
+function parse(out) {
+  const o = {};
+  out.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1); });
+  return o;
+}
+function $(id) { return document.getElementById(id); }
+function mhz(v) { const n = parseInt(v); return isNaN(n) ? "–" : (n / 1000000).toFixed(2) + " GHz"; }
+
+async function refresh() {
+  const r = await exec(RP + " status");
+  if (r.code !== 0) { $("err").textContent = r.err || "Could not read status"; return; }
+  $("err").textContent = "";
+  const s = parse(r.out);
+  $("kernel").textContent = "Kernel " + (s.kernel || "");
+  ["off", "auto", "on"].forEach((m) => $("m_" + m).classList.toggle("sel", s.mode === m));
+  if (document.activeElement !== $("level")) $("level").value = s.level || 70;
+  if (document.activeElement !== $("max_temp")) $("max_temp").value = s.max_temp || 45;
+  $("levelVal").textContent = $("level").value; $("tempVal").textContent = $("max_temp").value;
+
+  const dot = $("dot"); dot.className = "dot";
+  const t = s.temp ? (parseInt(s.temp) / 10).toFixed(1) + "°C" : "";
+  if (s.hot === "1") { dot.classList.add("warn"); $("stateText").textContent = "Paused: too hot"; }
+  else if (s.active === "1") { dot.classList.add("on"); $("stateText").textContent = "Performance ON"; }
+  else $("stateText").textContent = s.mode === "off" ? "Performance off" : "Waiting (" + s.mode + ")";
+  $("stateNote").textContent = "Battery " + t + (s.foreground ? " · " + s.foreground : "");
+
+  const box = $("cpus"); box.innerHTML = "";
+  Object.keys(s).filter((k) => k.startsWith("cpu_policy")).forEach((k, i) => {
+    const [cur, min, max] = s[k].split(" ");
+    const d = document.createElement("div"); d.className = "stat";
+    d.innerHTML = "<b>" + mhz(cur) + "</b><span>Cluster " + (i + 1) + " · min " + mhz(min) + "</span>";
+    box.appendChild(d);
+  });
+  if (!games.size && s.games) games = new Set(s.games.split(",").filter(Boolean));
+}
+
+["off", "auto", "on"].forEach((m) => $("m_" + m).addEventListener("click", async () => { await exec(RP + " mode " + m); refresh(); }));
+$("level").addEventListener("input", (e) => $("levelVal").textContent = e.target.value);
+$("level").addEventListener("change", async (e) => { await exec(RP + " set level " + e.target.value); refresh(); });
+$("max_temp").addEventListener("input", (e) => $("tempVal").textContent = e.target.value);
+$("max_temp").addEventListener("change", async (e) => { await exec(RP + " set max_temp " + e.target.value); refresh(); });
+
+function renderApps() {
+  const q = $("filter").value.trim().toLowerCase();
+  const list = allApps.filter((p) => !q || p.toLowerCase().includes(q));
+  list.sort((a, b) => (games.has(b) - games.has(a)) || a.localeCompare(b));
+  $("apps").innerHTML = "";
+  if (!list.length) { $("apps").innerHTML = '<div class="note">No apps</div>'; return; }
+  list.forEach((p) => {
+    const row = document.createElement("label"); row.className = "app";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = games.has(p);
+    cb.addEventListener("change", () => { cb.checked ? games.add(p) : games.delete(p); });
+    row.appendChild(cb); row.appendChild(document.createTextNode(p));
+    $("apps").appendChild(row);
+  });
+}
+$("filter").addEventListener("input", renderApps);
+$("saveGames").addEventListener("click", async () => {
+  const v = [...games].filter((p) => /^[a-zA-Z0-9_.]+$/.test(p)).join(",");
+  await exec(`${RP} set games ${v || ","}`);
+  $("saveGames").textContent = "Saved ✓"; setTimeout(() => $("saveGames").textContent = "Save games", 1500);
+});
+
+(async () => {
+  await refresh();
+  const r = await exec(RP + " apps");
+  allApps = r.out.split("\n").map((s) => s.trim()).filter(Boolean);
+  games.forEach((g) => { if (!allApps.includes(g)) allApps.push(g); });
+  renderApps();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zenith Control</title>
+<style>
+  :root {
+    --bg: #0f1412; --card: #18201d; --line: #26302c; --text: #e8efe9; --muted: #93a39a;
+    --accent: #3ddc84; --warn: #f2b84b; --off: #55625b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding: calc(16px + env(safe-area-inset-top)) 14px 40px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 14px; margin-bottom: 12px; }
+  .state { display: flex; align-items: center; gap: 12px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--off); flex: none; }
+  .dot.on { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .dot.warn { background: var(--warn); }
+  .big { font-size: 17px; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: #121916; border-radius: 10px; padding: 8px 6px; text-align: center; }
+  .stat b { display: block; font-size: 16px; }
+  .stat span { color: var(--muted); font-size: 11px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--off); border-radius: 30px; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px;
+                   background: #fff; border-radius: 50%; transition: .2s; }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(20px); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .val { color: var(--accent); font-weight: 600; }
+  .apps { max-height: 320px; overflow: auto; margin-top: 8px; }
+  .app { display: flex; align-items: center; gap: 10px; padding: 7px 2px; font-size: 13px; word-break: break-all; }
+  .app input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+  input[type=search] { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line);
+                       background: #121916; color: var(--text); font-size: 14px; }
+  button { background: var(--accent); color: #062312; border: 0; border-radius: 10px; padding: 10px 14px;
+           font-weight: 600; font-size: 14px; width: 100%; margin-top: 10px; }
+  .note { color: var(--muted); font-size: 12px; }
+  .err { color: var(--warn); }
+</style>
+</head>
+<body>
+  <h1>Zenith Control</h1>
+  <div class="sub" id="kernel">Bypass charging · POCO X8 Pro Max (dash)</div>
+
+  <div class="card">
+    <div class="state">
+      <div class="dot" id="dot"></div>
+      <div>
+        <div class="big" id="stateText">Loading…</div>
+        <div class="note" id="stateNote"></div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="stat"><b id="cap">–</b><span>Battery</span></div>
+      <div class="stat"><b id="temp">–</b><span>Temp</span></div>
+      <div class="stat"><b id="cur">–</b><span>Current</span></div>
+      <div class="stat"><b id="chg">–</b><span>Charger</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><b>Manual bypass</b><p>Always run from the cable while charging</p></div>
+      <label class="switch"><input type="checkbox" id="bypass"><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <div><b>Auto: games</b><p>Bypass while a selected game is open and the charger is connected</p></div>
+      <label class="switch"><input type="checkbox" id="auto_game"><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <div><b>Auto: charge limit</b><p>Charge up to <span class="val" id="limitVal">80</span>%, then run from the cable</p></div>
+      <label class="switch"><input type="checkbox" id="auto_limit"><span class="slider"></span></label>
+    </div>
+    <input type="range" id="limit" min="40" max="100" step="5" value="80">
+    <div class="row">
+      <div><b>Low battery guard</b><p>At <span class="val" id="minVal">20</span>% or less, always charge normally</p></div>
+      <label class="switch"><input type="checkbox" id="guard"><span class="slider"></span></label>
+    </div>
+    <input type="range" id="min_level" min="5" max="50" step="5" value="20">
+  </div>
+
+  <div class="card">
+    <b>Games</b>
+    <p class="note">Games are detected automatically. Add other apps here. This list is shared by Zenith Control and Zenith Performance.</p>
+    <input type="search" id="filter" placeholder="Search apps…">
+    <div class="apps" id="apps"><div class="note">Loading apps…</div></div>
+    <button id="saveGames">Save games</button>
+  </div>
+
+  <p class="note">Uses the stock Xiaomi charger pause. Charger protections stay active. In heavy games the
+    battery can still help the charger a little.</p>
+  <p class="note err" id="err"></p>
+
+<script>
+const RH = "sh /data/adb/modules/zenith_control/rh.sh";
+let cbId = 0, conf = {}, games = new Set(), allApps = [];
+
+function exec(cmd) {
+  return new Promise((resolve) => {
+    if (typeof ksu === "undefined" || !ksu.exec) { resolve({ code: 1, out: "", err: "Open this page from KernelSU Manager" }); return; }
+    const cb = "rh_cb_" + (++cbId);
+    window[cb] = (code, out, err) => { delete window[cb]; resolve({ code, out: out || "", err: err || "" }); };
+    try { ksu.exec(cmd, "{}", cb); } catch (e) { delete window[cb]; resolve({ code: 1, out: "", err: String(e) }); }
+  });
+}
+function parse(out) {
+  const o = {};
+  out.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1); });
+  return o;
+}
+function $(id) { return document.getElementById(id); }
+
+async function refresh() {
+  const r = await exec(RH + " status");
+  if (r.code !== 0) { $("err").textContent = r.err || "Could not read status"; return; }
+  $("err").textContent = "";
+  const s = parse(r.out); conf = s;
+  $("kernel").textContent = "Kernel " + (s.kernel || "");
+  ["bypass", "auto_game", "auto_limit", "guard"].forEach((k) => {
+    if (document.activeElement !== $(k)) $(k).checked = s[k] === "1";
+  });
+  if (document.activeElement !== $("limit")) { $("limit").value = s.limit || 80; }
+  if (document.activeElement !== $("min_level")) { $("min_level").value = s.min_level || 20; }
+  $("limitVal").textContent = $("limit").value; $("minVal").textContent = $("min_level").value;
+
+  const dot = $("dot"); dot.className = "dot";
+  if (s.supported !== "1") {
+    $("stateText").textContent = "Not supported on this ROM";
+    $("stateNote").textContent = "smart_chg is missing";
+  } else if (s.low_paused === "1") {
+    dot.classList.add("warn");
+    $("stateText").textContent = "Battery low: charging";
+    $("stateNote").textContent = "Bypass resumes at " + (parseInt(s.min_level || 20) + 5) + "%";
+  } else if (s.applied === "1") {
+    dot.classList.add("on");
+    $("stateText").textContent = "Bypass ON";
+    $("stateNote").textContent = s.reason ? "Reason: " + s.reason : "";
+  } else {
+    $("stateText").textContent = "Charging normally";
+    $("stateNote").textContent = s.online === "1" ? "Charger connected" : "Charger not connected";
+  }
+  $("cap").textContent = (s.capacity || "–") + "%";
+  $("temp").textContent = s.temp ? (parseInt(s.temp) / 10).toFixed(1) + "°" : "–";
+  const ua = parseInt(s.current_now || "0");
+  $("cur").textContent = isNaN(ua) ? "–" : Math.round(ua / 1000) + " mA";
+  $("chg").textContent = s.online === "1" ? "Yes" : "No";
+  if (!games.size && s.games) games = new Set(s.games.split(",").filter(Boolean));
+}
+
+async function setKey(k, v) { await exec(`${RH} set ${k} ${v}`); refresh(); }
+["bypass", "auto_game", "auto_limit", "guard"].forEach((k) =>
+  $(k).addEventListener("change", (e) => setKey(k, e.target.checked ? 1 : 0)));
+$("limit").addEventListener("input", (e) => $("limitVal").textContent = e.target.value);
+$("limit").addEventListener("change", (e) => setKey("limit", e.target.value));
+$("min_level").addEventListener("input", (e) => $("minVal").textContent = e.target.value);
+$("min_level").addEventListener("change", (e) => setKey("min_level", e.target.value));
+
+function renderApps() {
+  const q = $("filter").value.trim().toLowerCase();
+  const list = allApps.filter((p) => !q || p.toLowerCase().includes(q));
+  list.sort((a, b) => (games.has(b) - games.has(a)) || a.localeCompare(b));
+  $("apps").innerHTML = "";
+  if (!list.length) { $("apps").innerHTML = '<div class="note">No apps</div>'; return; }
+  list.forEach((p) => {
+    const row = document.createElement("label"); row.className = "app";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = games.has(p);
+    cb.addEventListener("change", () => { cb.checked ? games.add(p) : games.delete(p); });
+    row.appendChild(cb); row.appendChild(document.createTextNode(p));
+    $("apps").appendChild(row);
+  });
+}
+$("filter").addEventListener("input", renderApps);
+$("saveGames").addEventListener("click", async () => {
+  const v = [...games].filter((p) => /^[a-zA-Z0-9_.]+$/.test(p)).join(",");
+  await exec(`${RH} set games ${v || ","}`);
+  $("saveGames").textContent = "Saved ✓"; setTimeout(() => $("saveGames").textContent = "Save games", 1500);
+});
+
+(async () => {
+  await refresh();
+  const r = await exec(RH + " apps");
+  allApps = r.out.split("\n").map((s) => s.trim()).filter(Boolean);
+  games.forEach((g) => { if (!allApps.includes(g)) allApps.push(g); });
+  renderApps();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

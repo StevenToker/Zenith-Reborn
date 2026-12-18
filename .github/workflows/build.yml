@@ -1,0 +1,275 @@
+name: Build Zenith Kernel (dash)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_name:
+        description: "Name suffix shown in uname / About phone"
+        required: true
+        default: "-Zenith-v1.0"
+        type: string
+      root:
+        description: "Root solution"
+        required: true
+        default: "kernelsu-next"
+        type: choice
+        options:
+          - kernelsu-next
+          - none
+      oplus_compat:
+        description: "ColorOS compat (/proc/oplusVersion)"
+        required: true
+        default: true
+        type: boolean
+      oplus_project:
+        description: "OPlus project number (0 = read hwid.project from Xiaomi)"
+        required: true
+        default: "0"
+        type: string
+      baseband_guard:
+        description: "Baseband-guard: block root apps from writing modem/bootloader partitions"
+        required: true
+        default: true
+        type: boolean
+      power_profile:
+        description: "Power profile: less heat, longer battery"
+        required: true
+        default: true
+        type: boolean
+      gki_ref:
+        description: "GKI release for common: a tag/ref, or sha:<commit> (default = stock 6.6.118 commit). Empty = latest android15-6.6-lts"
+        required: false
+        default: "sha:0908354dac1b"
+        type: string
+      release_tag:
+        description: "Publish a GitHub Release with this tag (e.g. v1.2). Empty = no release"
+        required: false
+        default: ""
+        type: string
+      image_run_id:
+        description: "Repack only: run ID of an earlier build to reuse its Image (empty = full build)"
+        required: false
+        default: ""
+        type: string
+
+env:
+  GKI_MANIFEST: https://android.googlesource.com/kernel/manifest
+  GKI_BRANCH: common-android15-6.6-lts
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout Zenith
+        uses: actions/checkout@v4
+        with:
+          path: zenith
+
+      - name: Free disk space
+        if: ${{ inputs.image_run_id == '' }}
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install dependencies
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3 python-is-python3 curl zip unzip bc bison flex \
+            libssl-dev libelf-dev cpio rsync lz4
+          mkdir -p ~/bin
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+          git config --global user.name "Zenith CI"
+          git config --global user.email "ci@zenith.local"
+
+      - name: Sync GKI source (${{ env.GKI_BRANCH }})
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          mkdir -p ~/kernel && cd ~/kernel
+          repo init -u "$GKI_MANIFEST" -b "$GKI_BRANCH" --depth=1
+          repo sync -c -j$(nproc) --no-tags --no-clone-bundle --optimized-fetch
+          cd common
+          REF="${{ inputs.gki_ref }}"
+          if [ -n "$REF" ]; then
+            # Build on the same GKI release as the stock kernel, so MediaTek/Xiaomi
+            # vendor modules see the same kernel internals they were built against.
+            COMMON_URL=https://android.googlesource.com/kernel/common
+            case "$REF" in
+            sha:*)
+              SHA="${REF#sha:}"
+              # Find the release tag whose commit matches the stock kernel sha
+              TAG=$(git ls-remote --tags "$COMMON_URL" 'android15-6.6-*' \
+                | awk -v s="$SHA" 'index($1,s)==1 {sub(/\^\{\}$/,"",$2); print $2}' | tail -n1)
+              [ -n "$TAG" ] || { echo "No android15-6.6 tag found for commit $SHA"; exit 1; }
+              echo "Stock commit $SHA -> $TAG"
+              REF="$TAG"
+              ;;
+            esac
+            git fetch --depth=1 "$COMMON_URL" "$REF"
+            git checkout -q FETCH_HEAD
+          fi
+          git log -1 --oneline
+          grep -m3 -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+          df -h ~
+
+      - name: Add KernelSU-Next
+        if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu-next' }}
+        run: |
+          cd ~/kernel
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/dev/kernel/setup.sh" | bash -
+          # Kleaf only sees files inside common/: replace the symlink with a real copy.
+          # The copy is no longer a git repo, so pass the real version to its fallback.
+          KSU_VER=$(( 30000 + $(git -C KernelSU-Next rev-list --count HEAD) ))
+          KSU_TAG=$(git -C KernelSU-Next describe --tags --abbrev=0 2>/dev/null || echo v0.0.1)
+          echo "KernelSU-Next version: $KSU_VER ($KSU_TAG)"
+          rm -f common/drivers/kernelsu
+          # -L: follow symlinks (kernel/include/uapi -> ../../uapi is outside kernel/)
+          cp -rL KernelSU-Next/kernel common/drivers/kernelsu
+          test -f common/drivers/kernelsu/include/uapi/app_profile.h
+          if find common/drivers/kernelsu -type l | grep -q .; then
+            echo "Symlinks left in kernelsu:"; find common/drivers/kernelsu -type l; exit 1
+          fi
+          sed -i "s/^KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VER/" common/drivers/kernelsu/Kbuild
+          sed -i "s/^KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_TAG/" common/drivers/kernelsu/Kbuild
+          grep -n "FALLBACK :=" common/drivers/kernelsu/Kbuild
+          echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
+
+      - name: Add Baseband-guard
+        if: ${{ inputs.image_run_id == '' && inputs.baseband_guard }}
+        run: |
+          cd ~/kernel
+          curl -LSs https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash
+          # Kleaf only sees files inside common/: replace the symlink with a real copy
+          rm -f common/security/baseband-guard
+          cp -rL Baseband-guard common/security/baseband-guard
+          rm -rf common/security/baseband-guard/.git common/security/baseband-guard/.github
+          if find common/security/baseband-guard -type l | grep -q .; then
+            echo "Symlinks left:"; find common/security/baseband-guard -type l; exit 1
+          fi
+          # Add baseband_guard to the default LSM list, right after selinux
+          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' common/security/Kconfig
+          grep -n -A12 '^config LSM$' common/security/Kconfig | grep default
+          echo "CONFIG_BBG=y" >> common/arch/arm64/configs/gki_defconfig
+
+
+      - name: Apply Zenith changes
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          OPLUS=n
+          [ "${{ inputs.oplus_compat }}" = "true" ] && OPLUS=y
+          POWER=n
+          [ "${{ inputs.power_profile }}" = "true" ] && POWER=y
+          bash zenith/scripts/apply.sh "$GITHUB_WORKSPACE/zenith" ~/kernel/common \
+            '${{ inputs.kernel_name }}' "$OPLUS" '${{ inputs.oplus_project }}' "$POWER"
+          # Kleaf can add "-maybe-dirty" to the version: remove it
+          sed -i 's/-maybe-dirty//g' ~/kernel/build/kernel/kleaf/impl/stamp.bzl 2>/dev/null || true
+          cd ~/kernel/common && git add -A && git commit -qm "Zenith Kernel" || true
+
+      - name: Build (Kleaf)
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          cd ~/kernel
+          tools/bazel run --config=fast --config=stamp --lto=thin \
+            //common:kernel_aarch64_dist -- --destdir=$HOME/kernel/dist
+          ls -la dist | head -50
+          echo "=== Kernel version ==="
+          strings dist/Image | grep -m1 'Linux version' || true
+          strings dist/Image | grep -q "Linux version 6\.[0-9.]*${{ inputs.kernel_name }} " \
+            && echo "Short version string: OK" || echo "::warning::version string is not short"
+          echo "=== Zenith features in Image ==="
+          strings dist/Image | grep -E 'Zenith: |oplusVersion' | sort -u || true
+          strings dist/Image | grep -q 'KernelSU' && echo "KernelSU-Next: built in" || echo "KernelSU-Next: not found"
+          df -h ~
+
+      - name: "Repack only: get Image from run ${{ inputs.image_run_id }}"
+        if: ${{ inputs.image_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.image_run_id }}
+          github-token: ${{ github.token }}
+          pattern: Zenith-dash-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/prev
+
+      - name: "Repack only: prepare"
+        if: ${{ inputs.image_run_id != '' }}
+        run: |
+          ls -la "$RUNNER_TEMP/prev"
+          test -f "$RUNNER_TEMP/prev/Image"
+          mkdir -p ~/kernel/dist ~/upload
+          cp "$RUNNER_TEMP/prev/Image" ~/kernel/dist/Image
+          echo "=== Reused kernel ==="
+          strings ~/kernel/dist/Image | grep -m1 'Linux version'
+
+      - name: Package AnyKernel3
+        run: |
+          cd ~
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
+          cp "$GITHUB_WORKSPACE/zenith/anykernel/anykernel.sh" ak3/anykernel.sh
+          cp "$GITHUB_WORKSPACE/zenith/anykernel/banner" ak3/banner
+          NAME='${{ inputs.kernel_name }}'
+          printf 'Version: %s\n' "${NAME#-}" > ak3/version
+          # Flash output shows only Zenith branding
+          sed -i -e '/AnyKernel3 by osm0sis/d' -e "/grep -oE 'AK_BASE/d" ak3/META-INF/com/google/android/update-binary
+          if grep -n "AnyKernel3 by" ak3/META-INF/com/google/android/update-binary; then echo "banner not removed"; exit 1; fi
+
+          # AnyKernel3 ships 32-bit ARM tools. dash's CPU cores run 64-bit
+          # code only, so magiskboot/busybox fail ("syntax error").
+          # Use the arm64 builds from the official Magisk release instead.
+          MAGISK_URL=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/topjohnwu/Magisk/releases/latest \
+            | python3 -c "import sys,json,re; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if re.fullmatch(r'Magisk-v[0-9.]+\.apk', a['name'])))")
+          # Release build only: the debug magiskboot aborts with "Trap"
+          case "$MAGISK_URL" in *debug*|'') echo "ERROR: no release Magisk APK found"; exit 1;; esac
+          echo "Magisk: $MAGISK_URL"
+          curl -fsSL -o magisk.apk "$MAGISK_URL"
+          mkdir -p magisk64
+          unzip -o -j magisk.apk 'lib/arm64-v8a/*' -d magisk64
+          ls -la magisk64
+          cp magisk64/libmagiskboot.so ak3/tools/magiskboot
+          cp magisk64/libbusybox.so ak3/tools/busybox
+          if [ -f magisk64/libmagiskpolicy.so ]; then cp magisk64/libmagiskpolicy.so ak3/tools/magiskpolicy; else rm -f ak3/tools/magiskpolicy; fi
+          chmod 755 ak3/tools/*
+          for t in magiskboot busybox; do
+            file ak3/tools/$t
+            file ak3/tools/$t | grep -q 'ARM aarch64' || { echo "ERROR: $t is not arm64"; exit 1; }
+          done
+          SUB=$(strings kernel/dist/Image | grep -m1 -o 'Linux version 6\.6\.[0-9]*' | sed 's/.*6\.6\.//')
+          [ -n "$SUB" ] || { echo "kernel version not found"; exit 1; }
+          cp kernel/dist/Image "ak3/Image-6.6.$SUB"
+          ZIP="Zenith${NAME#-Zenith}-dash-${{ inputs.root }}-$(date +%Y%m%d).zip"
+          (cd ak3 && zip -r9 "../$ZIP" . -x '*.placeholder')
+          mkdir -p ~/upload && mv "$ZIP" ~/upload/
+          cp kernel/dist/Image ~/upload/
+          (cd ~/upload && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zenith-dash-${{ github.run_number }}
+          path: ~/upload/*
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          cd "$GITHUB_WORKSPACE/zenith"
+          NOTES="release-notes/$TAG.md"
+          [ -f "$NOTES" ] || { echo "Missing $NOTES"; exit 1; }
+          gh release create "$TAG" ~/upload/*.zip ~/upload/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Zenith Kernel $TAG for POCO X8 Pro Max (dash)" --notes-file "$NOTES"
