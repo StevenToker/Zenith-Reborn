@@ -3823,3 +3823,4 @@
   zlib_inflateInit2
   zlib_inflateReset
   zlib_inflate_workspacesize
+  device_find_any_child
