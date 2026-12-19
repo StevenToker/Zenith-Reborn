@@ -171,7 +171,7 @@ jobs:
            if any(k in line for k in ("KSU_SRC", "KSU_VERSION", "submodule", "$(error")):
                print(f"{i}: {line}")
           PYEOF
-          # Hardcode KSU_VERSION into Kbuild so Kleaf's git-less sandbox never leaves it empty
+          # Hardcode KSU_VERSION and KSU_VERSION_FULL for git-less Kleaf sandbox
           KSU_VER="${KSU_VER:-}" KSU_TAG="${KSU_TAG:-}" python3 - <<'PYFIX'
           import os, re
           from pathlib import Path
@@ -183,30 +183,54 @@ jobs:
           ver = os.environ.get("KSU_VER", "").strip()
           if not ver.isdigit() or int(ver) < 10000:
               ver = "32000"
-          tag = os.environ.get("KSU_TAG", "").strip() or "v4.1.0"
 
-          s = re.sub(r'-DKSU_VERSION=\$[({][^)}]+[)}]', f'-DKSU_VERSION={ver}', s)
+          raw_tag = os.environ.get("KSU_TAG", "").strip()
+          if not raw_tag or raw_tag.lower() in ("unknown", "dirty"):
+              m_ver = re.search(r"v\d+\.\d+\.\d+", s)
+              raw_tag = m_ver.group(0) if m_ver else "v4.1.0"
+          ver_full = f"{raw_tag}-Zenith"
+
+          # 1. Force numeric KSU_VERSION
+          s = re.sub(r"-DKSU_VERSION=\$[({][^)}]+[)}]", f"-DKSU_VERSION={ver}", s)
           s = re.sub(
-              r'^([ \t]*\$\(info -- BakaSU version code:)',
-              f'KSU_VERSION := {ver}\n\\1',
+              r"^([ \t]*\$\(info -- BakaSU version code:)",
+              f"KSU_VERSION := {ver}\n\\g<1>",
               s,
               count=1,
               flags=re.M,
           )
-          if f'-DKSU_VERSION={ver}' not in s:
-              s += f'\nKSU_VERSION := {ver}\nccflags-y += -DKSU_VERSION={ver}\n'
+          if f"-DKSU_VERSION={ver}" not in s:
+              s += f"\nKSU_VERSION := {ver}\nccflags-y += -DKSU_VERSION={ver}\n"
 
-          if re.search(r'-DKSU_VERSION_FULL=\\"\$\(KSU_VERSION_FULL\)\\"', s):
-              s = re.sub(
-                  r'^([ \t]*\$\(info -- BakaSU version name:)',
-                  f'KSU_VERSION_FULL := {tag}\n\\1',
+          # 2. Force clean version name (removes -unknown-dirty in git-less Kleaf sandbox)
+          target_vars = {"KSU_VERSION_FULL"}
+          for pat in (
+              r"\$\(info -- BakaSU version name:[ \t]*\$\(([A-Za-z0-9_]+)\)\)",
+              r"-DKSU_VERSION_FULL=[^$\s]*\$\(([A-Za-z0-9_]+)\)[^\s]*",
+          ):
+              for match in re.finditer(pat, s):
+                  target_vars.add(match.group(1))
+
+          replaced = 0
+          for var in sorted(target_vars):
+              s, n = re.subn(
+                  rf"^([ \t]*){var}[ \t]*[:?+]?=.*$",
+                  f"\\g<1>{var} := {ver_full}",
                   s,
-                  count=1,
                   flags=re.M,
               )
+              replaced += n
+
+          s = re.sub(
+              r"^([ \t]*\$\(info -- BakaSU version name:)",
+              "".join(f"{var} := {ver_full}\n" for var in sorted(target_vars)) + r"\g<1>",
+              s,
+              count=1,
+              flags=re.M,
+          )
 
           kb.write_text(s, encoding="utf-8")
-          print(f"Forced KSU_VERSION={ver} in {kb}")
+          print(f"Forced KSU_VERSION={ver}, version_name={ver_full} (vars={sorted(target_vars)}, replaced={replaced})")
           for line in s.splitlines():
               if "KSU_VERSION" in line or "BakaSU version" in line:
                   print("  ", line)
