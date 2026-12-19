@@ -11,10 +11,10 @@ on:
       root:
         description: "Root solution"
         required: true
-        default: "kernelsu-next"
+        default: "bakasu"
         type: choice
         options:
-          - kernelsu-next
+          - bakasu
           - none
       oplus_compat:
         description: "ColorOS compat (/proc/oplusVersion)"
@@ -124,26 +124,53 @@ jobs:
           grep -m3 -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
           df -h ~
 
-      - name: Add KernelSU-Next
-        if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu-next' }}
+      - name: Add BakaSU
+        if: ${{ inputs.image_run_id == '' && inputs.root == 'bakasu' }}
         run: |
           cd ~/kernel
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/dev/kernel/setup.sh" | bash -
+          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s main
+          KSU_DIR=$( [ -d BakaSU ] && echo BakaSU || echo KernelSU )
+          KSU_VER=$(( 10200 + $(git -C "$KSU_DIR" rev-list --count HEAD) ))
+          KSU_TAG=$(git -C "$KSU_DIR" describe --tags --abbrev=0 2>/dev/null || echo v0.0.1)
+          echo "BakaSU version: $KSU_VER ($KSU_TAG)"
           # Kleaf only sees files inside common/: replace the symlink with a real copy.
-          # The copy is no longer a git repo, so pass the real version to its fallback.
-          KSU_VER=$(( 30000 + $(git -C KernelSU-Next rev-list --count HEAD) ))
-          KSU_TAG=$(git -C KernelSU-Next describe --tags --abbrev=0 2>/dev/null || echo v0.0.1)
-          echo "KernelSU-Next version: $KSU_VER ($KSU_TAG)"
-          rm -f common/drivers/kernelsu
-          # -L: follow symlinks (kernel/include/uapi -> ../../uapi is outside kernel/)
-          cp -rL KernelSU-Next/kernel common/drivers/kernelsu
-          test -f common/drivers/kernelsu/include/uapi/app_profile.h
+          rm -rf common/drivers/kernelsu
+          cp -rL "$KSU_DIR/kernel" common/drivers/kernelsu
+          rm -rf common/drivers/kernelsu/.git
+          test -f common/drivers/kernelsu/Kbuild
           if find common/drivers/kernelsu -type l | grep -q .; then
             echo "Symlinks left in kernelsu:"; find common/drivers/kernelsu -type l; exit 1
           fi
-          sed -i "s/^KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VER/" common/drivers/kernelsu/Kbuild
-          sed -i "s/^KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_TAG/" common/drivers/kernelsu/Kbuild
-          grep -n "FALLBACK :=" common/drivers/kernelsu/Kbuild
+          sed -i "s/^KSU_VERSION_FALLBACK := .*/KSU_VERSION_FALLBACK := $KSU_VER/" common/drivers/kernelsu/Kbuild || true
+          sed -i "s/^KSU_VERSION_TAG_FALLBACK := .*/KSU_VERSION_TAG_FALLBACK := $KSU_TAG/" common/drivers/kernelsu/Kbuild || true
+          # Kleaf sandbox cannot use an external .git submodule: neutralize only Kbuild's fatal $(error ...) line
+          KSU_VER="$KSU_VER" KSU_TAG="$KSU_TAG" python3 - <<'PYEOF'
+          import os, re
+          from pathlib import Path
+
+          kb = Path("common/drivers/kernelsu/Kbuild")
+          src = kb.read_text(encoding="utf-8")
+          ver = os.environ["KSU_VER"]
+          tag = os.environ["KSU_TAG"]
+
+          pat = re.compile(r'\$\(error[^\n]*(?:submodule|BakaSU)[^\n]*\)', re.IGNORECASE)
+          patched, count = pat.subn(
+           f"$(info -- Kleaf build: bypassed submodule check, KSU_VER={ver} ({tag}))",
+           src,
+          )
+          if count == 0:
+           print("ERROR: no matching $(error ...) line found; Kbuild lines 50-95:")
+           for i, line in enumerate(src.splitlines(), 1):
+               if 50 <= i <= 95:
+                   print(f"{i}: {line}")
+           raise SystemExit(1)
+
+          kb.write_text(patched, encoding="utf-8")
+          print(f"Patched {count} fatal $(error ...) line(s) in Kbuild.")
+          for i, line in enumerate(patched.splitlines(), 1):
+           if any(k in line for k in ("KSU_SRC", "KSU_VERSION", "submodule", "$(error")):
+               print(f"{i}: {line}")
+          PYEOF
           echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
 
       - name: Add Baseband-guard
@@ -190,7 +217,7 @@ jobs:
             && echo "Short version string: OK" || echo "::warning::version string is not short"
           echo "=== Zenith features in Image ==="
           strings dist/Image | grep -E 'Zenith: |oplusVersion' | sort -u || true
-          strings dist/Image | grep -q 'KernelSU' && echo "KernelSU-Next: built in" || echo "KernelSU-Next: not found"
+          strings dist/Image | grep -qiE 'KernelSU|BakaSU' && echo "BakaSU: built in" || echo "BakaSU: not found"
           df -h ~
 
       - name: "Repack only: get Image from run ${{ inputs.image_run_id }}"
@@ -250,7 +277,8 @@ jobs:
           [ -n "$SUB" ] || { echo "kernel version not found"; exit 1; }
           cp kernel/dist/Image "ak3/Image-6.6.$SUB"
           ZIP="Zenith${NAME#-Zenith}-dash-${{ inputs.root }}-$(date +%Y%m%d).zip"
-          (cd ak3 && zip -r9 "../$ZIP" . -x '*.placeholder')
+          find ak3 -name '*.placeholder' -delete
+          (cd ak3 && zip -r9 "../$ZIP" .)
           mkdir -p ~/upload && mv "$ZIP" ~/upload/
           cp kernel/dist/Image ~/upload/
           (cd ~/upload && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
@@ -258,8 +286,8 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Zenith-dash-${{ github.run_number }}
-          path: ~/upload/*
+          name: Zenith-dash-${{ inputs.root }}-${{ github.run_number }}
+          path: ~/ak3
 
       - name: Publish GitHub Release
         if: ${{ inputs.release_tag != '' }}

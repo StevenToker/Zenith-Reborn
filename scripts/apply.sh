@@ -49,7 +49,7 @@ grep -n -E 'LOCALVERSION|ZENITH|MODULE_SIG_PROTECT' "$DEFCONFIG"
 if [ "$POWER" = "y" ]; then
 	echo "==> Zenith: power profile (less heat, longer battery)"
 	sed -i -e '/CONFIG_RCU_LAZY_DEFAULT_OFF/d' -e '/CONFIG_WQ_POWER_EFFICIENT_DEFAULT/d' \
-		-e '/CONFIG_DEFAULT_BBR/d' -e '/CONFIG_DEFAULT_CUBIC/d' "$DEFCONFIG"
+		-e '/CONFIG_DEFAULT_BBR/d' -e '/CONFIG_DEFAULT_CUBIC/d' -e '/CONFIG_LRU_GEN_ENABLED/d' -e '/CONFIG_NET_SCH_FQ/d' -e '/CONFIG_MQ_IOSCHED_KYBER/d' "$DEFCONFIG"
 	{
 		echo ""
 		echo "# Zenith power profile"
@@ -60,6 +60,12 @@ if [ "$POWER" = "y" ]; then
 		echo "CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y"
 		# BBR: fewer retransmits and shorter radio-on time than CUBIC
 		echo "CONFIG_DEFAULT_BBR=y"
+		# MGLRU enabled, FQ/FQ_CODEL (pairs with BBR), and Kyber UFS scheduler
+		echo "CONFIG_LRU_GEN=y"
+		echo "CONFIG_LRU_GEN_ENABLED=y"
+		echo "CONFIG_NET_SCH_FQ=y"
+		echo "CONFIG_NET_SCH_FQ_CODEL=y"
+		echo "CONFIG_MQ_IOSCHED_KYBER=y"
 	} >> "$DEFCONFIG"
 
 	# Write back dirty page cache every 15 s instead of 5 s: fewer storage

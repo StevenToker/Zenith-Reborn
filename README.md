@@ -2,7 +2,7 @@
 
 Custom kernel for **POCO X8 Pro Max / Redmi Turbo 5 Max (`dash`)**.
 
-By **@dv_Achraf** (Telegram).
+By **Ajith** (Telegram).
 
 | | |
 |---|---|

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-ui_print "- Zenith Performance by @dv_Achraf"
+ui_print "- Zenith Performance by Ajith"
 DEV=$(getprop ro.product.vendor.device); [ -n "$DEV" ] || DEV=$(getprop ro.product.device)
 case "$DEV" in
 	dash*) ui_print "- Device: $DEV" ;;

@@ -1,11 +1,11 @@
 ### AnyKernel3 Ramdisk Mod Script
 ## osm0sis @ xda-developers
-## Zenith Kernel for POCO X8 Pro Max / Redmi Turbo 5 Max (dash) by @dv_Achraf
+## Zenith Kernel for POCO X8 Pro Max / Redmi Turbo 5 Max (dash) by Ajith
 
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Zenith Kernel by @dv_Achraf
+kernel.string=Zenith Kernel by Ajith
 do.devicecheck=1
 do.modules=0
 do.systemless=0
