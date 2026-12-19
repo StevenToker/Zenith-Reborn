@@ -74,6 +74,49 @@ if [ "$POWER" = "y" ]; then
 	sed -i 's|^unsigned int dirty_writeback_interval = 5 \* 100;|unsigned int dirty_writeback_interval = 15 * 100;|' "$WB"
 	grep -n '^unsigned int dirty_writeback_interval' "$WB"
 	grep -q 'dirty_writeback_interval = 15 \* 100' "$WB"
+
+	# Default fq_codel (for BBR pacing), THP never, and zero-overhead KFENCE (KMI-safe)
+	sed -i -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
+		-e '/CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS/d' \
+		-e '/CONFIG_TRANSPARENT_HUGEPAGE_MADVISE/d' \
+		-e '/CONFIG_TRANSPARENT_HUGEPAGE_NEVER/d' \
+		-e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' "$DEFCONFIG"
+	{
+		echo "CONFIG_NET_SCH_DEFAULT=y"
+		echo "CONFIG_DEFAULT_FQ_CODEL=y"
+		echo "# CONFIG_DEFAULT_PFIFO_FAST is not set"
+		echo "# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set"
+		echo "# CONFIG_TRANSPARENT_HUGEPAGE_MADVISE is not set"
+		echo "CONFIG_TRANSPARENT_HUGEPAGE_NEVER=y"
+		echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0"
+	} >> "$DEFCONFIG"
+
+	# EEVDF: tighten base slice and normalized base slice from 700us (~2.8ms) to 500us (~2.0ms on 8 cores)
+	FAIR="$COMMON/kernel/sched/fair.c"
+	if grep -qE 'sysctl_sched_base_slice[[:space:]]*=[[:space:]]*[0-9]+ULL;' "$FAIR"; then
+		sed -i -E 's/(sysctl_sched_base_slice[[:space:]]*=[[:space:]]*)[0-9]+ULL;/\1500000ULL;/g' "$FAIR"
+		grep -n 'sysctl_sched_base_slice' "$FAIR" | head -n 3
+	else
+		echo "==> Zenith: sysctl_sched_base_slice pattern not found (skipping)"
+	fi
+
+	# Battery: prevent non-RT children from inheriting low timer_slack_ns from RT parents
+	FORK="$COMMON/kernel/fork.c"
+	if grep -q 'p->default_timer_slack_ns = current->timer_slack_ns;' "$FORK"; then
+		sed -i 's/p->default_timer_slack_ns = current->timer_slack_ns;/p->default_timer_slack_ns = current->default_timer_slack_ns; if (!p->rt_priority) p->timer_slack_ns = p->default_timer_slack_ns;/' "$FORK"
+		grep -n 'timer_slack_ns' "$FORK" | head -n 3
+	else
+		echo "==> Zenith: fork.c timer_slack_ns pattern not found (skipping)"
+	fi
+
+	# Performance/Battery: ignore bootloader page_owner=on debug flag (KMI-safe)
+	PO="$COMMON/mm/page_owner.c"
+	if grep -q 'int ret = kstrtobool(buf, &page_owner_enabled);' "$PO"; then
+		sed -i 's/int ret = kstrtobool(buf, &page_owner_enabled);/int ret = kstrtobool(buf, \&page_owner_enabled); page_owner_enabled = false;/' "$PO"
+		grep -n 'page_owner_enabled' "$PO" | head -n 5
+	else
+		echo "==> Zenith: page_owner.c pattern not found (skipping)"
+	fi
 fi
 
 echo "==> Zenith: keep exports needed by stock dash modules"

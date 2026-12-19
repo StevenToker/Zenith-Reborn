@@ -204,11 +204,20 @@ jobs:
           sed -i 's/-maybe-dirty//g' ~/kernel/build/kernel/kleaf/impl/stamp.bzl 2>/dev/null || true
           cd ~/kernel/common && git add -A && git commit -qm "Zenith Kernel" || true
 
+      - name: Add swap for Full LTO
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
       - name: Build (Kleaf)
         if: ${{ inputs.image_run_id == '' }}
         run: |
           cd ~/kernel
-          tools/bazel run --config=fast --config=stamp --lto=thin \
+          tools/bazel run --config=stamp --lto=full \
             //common:kernel_aarch64_dist -- --destdir=$HOME/kernel/dist
           ls -la dist | head -50
           echo "=== Kernel version ==="
