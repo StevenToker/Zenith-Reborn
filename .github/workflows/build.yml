@@ -171,6 +171,46 @@ jobs:
            if any(k in line for k in ("KSU_SRC", "KSU_VERSION", "submodule", "$(error")):
                print(f"{i}: {line}")
           PYEOF
+          # Hardcode KSU_VERSION into Kbuild so Kleaf's git-less sandbox never leaves it empty
+          KSU_VER="${KSU_VER:-}" KSU_TAG="${KSU_TAG:-}" python3 - <<'PYFIX'
+          import os, re
+          from pathlib import Path
+
+          kb = Path.home() / "kernel/common/drivers/kernelsu/Kbuild"
+          assert kb.exists(), f"Missing {kb}"
+          s = kb.read_text(encoding="utf-8")
+
+          ver = os.environ.get("KSU_VER", "").strip()
+          if not ver.isdigit() or int(ver) < 10000:
+              ver = "32000"
+          tag = os.environ.get("KSU_TAG", "").strip() or "v4.1.0"
+
+          s = re.sub(r'-DKSU_VERSION=\$[({][^)}]+[)}]', f'-DKSU_VERSION={ver}', s)
+          s = re.sub(
+              r'^([ \t]*\$\(info -- BakaSU version code:)',
+              f'KSU_VERSION := {ver}\n\\1',
+              s,
+              count=1,
+              flags=re.M,
+          )
+          if f'-DKSU_VERSION={ver}' not in s:
+              s += f'\nKSU_VERSION := {ver}\nccflags-y += -DKSU_VERSION={ver}\n'
+
+          if re.search(r'-DKSU_VERSION_FULL=\\"\$\(KSU_VERSION_FULL\)\\"', s):
+              s = re.sub(
+                  r'^([ \t]*\$\(info -- BakaSU version name:)',
+                  f'KSU_VERSION_FULL := {tag}\n\\1',
+                  s,
+                  count=1,
+                  flags=re.M,
+              )
+
+          kb.write_text(s, encoding="utf-8")
+          print(f"Forced KSU_VERSION={ver} in {kb}")
+          for line in s.splitlines():
+              if "KSU_VERSION" in line or "BakaSU version" in line:
+                  print("  ", line)
+          PYFIX
           echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
 
       - name: Add Baseband-guard
