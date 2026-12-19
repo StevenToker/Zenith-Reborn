@@ -73,7 +73,7 @@ if [ "$POWER" = "y" ]; then
 	sed -i -e '/CONFIG_NET_SCH_DEFAULT/d' -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
 		-e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
 		-e '/CONFIG_NET_SELFTESTS/d' -e '/CONFIG_UAPI_HEADER_TEST/d' \
-		-e '/CONFIG_KUNIT/d' -e '/CONFIG_IOSCHED_BFQ/d' -e '/CONFIG_BFQ_GROUP_IOSCHED/d' "$DEFCONFIG"
+ -e '/CONFIG_IOSCHED_BFQ/d' -e '/CONFIG_BFQ_GROUP_IOSCHED/d' "$DEFCONFIG"
 	{
 		echo "CONFIG_NET_SCH_DEFAULT=y"
 		echo "CONFIG_DEFAULT_FQ_CODEL=y"
@@ -81,7 +81,6 @@ if [ "$POWER" = "y" ]; then
 		echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0"
 		echo "# CONFIG_NET_SELFTESTS is not set"
 		echo "# CONFIG_UAPI_HEADER_TEST is not set"
-		echo "# CONFIG_KUNIT is not set"
 		echo "# CONFIG_IOSCHED_BFQ is not set"
 		echo "# CONFIG_BFQ_GROUP_IOSCHED is not set"
 	} >> "$DEFCONFIG"
