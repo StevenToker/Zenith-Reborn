@@ -19,7 +19,7 @@ on:
       oplus_compat:
         description: "ColorOS compat (/proc/oplusVersion)"
         required: true
-        default: true
+        default: false
         type: boolean
       oplus_project:
         description: "OPlus project number (0 = read hwid.project from Xiaomi)"

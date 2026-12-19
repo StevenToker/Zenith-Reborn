@@ -68,27 +68,22 @@ if [ "$POWER" = "y" ]; then
 		echo "CONFIG_MQ_IOSCHED_KYBER=y"
 	} >> "$DEFCONFIG"
 
-	# Write back dirty page cache every 15 s instead of 5 s: fewer storage
-	# wakeups. Apps that need durability still call fsync().
-	WB="$COMMON/mm/page-writeback.c"
-	sed -i 's|^unsigned int dirty_writeback_interval = 5 \* 100;|unsigned int dirty_writeback_interval = 15 * 100;|' "$WB"
-	grep -n '^unsigned int dirty_writeback_interval' "$WB"
-	grep -q 'dirty_writeback_interval = 15 \* 100' "$WB"
 
-	# Default fq_codel (for BBR pacing), THP never, and zero-overhead KFENCE (KMI-safe)
-	sed -i -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
-		-e '/CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS/d' \
-		-e '/CONFIG_TRANSPARENT_HUGEPAGE_MADVISE/d' \
-		-e '/CONFIG_TRANSPARENT_HUGEPAGE_NEVER/d' \
-		-e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' "$DEFCONFIG"
+	# Default fq_codel (for BBR pacing), zero-overhead KFENCE, and drop unused tests/BFQ (KMI-safe)
+	sed -i -e '/CONFIG_NET_SCH_DEFAULT/d' -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
+		-e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
+		-e '/CONFIG_NET_SELFTESTS/d' -e '/CONFIG_UAPI_HEADER_TEST/d' \
+		-e '/CONFIG_KUNIT/d' -e '/CONFIG_IOSCHED_BFQ/d' -e '/CONFIG_BFQ_GROUP_IOSCHED/d' "$DEFCONFIG"
 	{
 		echo "CONFIG_NET_SCH_DEFAULT=y"
 		echo "CONFIG_DEFAULT_FQ_CODEL=y"
 		echo "# CONFIG_DEFAULT_PFIFO_FAST is not set"
-		echo "# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set"
-		echo "# CONFIG_TRANSPARENT_HUGEPAGE_MADVISE is not set"
-		echo "CONFIG_TRANSPARENT_HUGEPAGE_NEVER=y"
 		echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0"
+		echo "# CONFIG_NET_SELFTESTS is not set"
+		echo "# CONFIG_UAPI_HEADER_TEST is not set"
+		echo "# CONFIG_KUNIT is not set"
+		echo "# CONFIG_IOSCHED_BFQ is not set"
+		echo "# CONFIG_BFQ_GROUP_IOSCHED is not set"
 	} >> "$DEFCONFIG"
 
 	# EEVDF: tighten base slice and normalized base slice from 700us (~2.8ms) to 500us (~2.0ms on 8 cores)
