@@ -6,15 +6,15 @@ on:
       kernel_name:
         description: "Name suffix shown in uname / About phone"
         required: true
-        default: "-Zenith-v1.0"
+        default: "-android15-8-ge56cf6b09cca-ab15511674-4k"
         type: string
       root:
         description: "Root solution"
         required: true
-        default: "bakasu"
+        default: "kernelsu"
         type: choice
         options:
-          - bakasu
+          - kernelsu
           - none
       oplus_compat:
         description: "ColorOS compat (/proc/oplusVersion)"
@@ -124,118 +124,87 @@ jobs:
           grep -m3 -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
           df -h ~
 
-      - name: Add BakaSU
-        if: ${{ inputs.image_run_id == '' && inputs.root == 'bakasu' }}
+      - name: Add KernelSU + SUSFS
+        if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu' }}
         run: |
+          set -euo pipefail
           cd ~/kernel
-          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s main
-          KSU_DIR=$( [ -d BakaSU ] && echo BakaSU || echo KernelSU )
-          KSU_VER=$(( 10200 + $(git -C "$KSU_DIR" rev-list --count HEAD) ))
-          KSU_TAG=$(git -C "$KSU_DIR" describe --tags --abbrev=0 2>/dev/null || echo v0.0.1)
-          echo "BakaSU version: $KSU_VER ($KSU_TAG)"
-          # Kleaf only sees files inside common/: replace the symlink with a real copy.
-          rm -rf common/drivers/kernelsu
-          cp -rL "$KSU_DIR/kernel" common/drivers/kernelsu
+
+          # 1. Full clone of tiann/KernelSU (needed for real commit count) + SUSFS (gki-android15-6.6)
+          rm -rf KernelSU susfs4ksu common/drivers/kernelsu
+          git clone https://github.com/tiann/KernelSU.git KernelSU
+          git clone --depth=1 -b gki-android15-6.6 https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
+
+          KSU_GIT_COUNT=$(git -C KernelSU rev-list --count HEAD)
+          KSU_VER=$(( 10000 + KSU_GIT_COUNT + 200 ))
+          echo "KernelSU git count: $KSU_GIT_COUNT -> KSU_VERSION: $KSU_VER"
+
+          # 2. Patch KernelSU for SUSFS BEFORE copying into common/drivers/kernelsu
+          cp susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch KernelSU/
+          (
+            cd KernelSU
+            patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch
+          )
+
+          # 3. Copy dereferenced KernelSU/kernel into common/drivers/kernelsu (Kleaf forbids external symlinks)
+          cp -rL KernelSU/kernel common/drivers/kernelsu
           rm -rf common/drivers/kernelsu/.git
           test -f common/drivers/kernelsu/Kbuild
           if find common/drivers/kernelsu -type l | grep -q .; then
             echo "Symlinks left in kernelsu:"; find common/drivers/kernelsu -type l; exit 1
           fi
-          sed -i "s/^KSU_VERSION_FALLBACK := .*/KSU_VERSION_FALLBACK := $KSU_VER/" common/drivers/kernelsu/Kbuild || true
-          sed -i "s/^KSU_VERSION_TAG_FALLBACK := .*/KSU_VERSION_TAG_FALLBACK := $KSU_TAG/" common/drivers/kernelsu/Kbuild || true
-          # Kleaf sandbox cannot use an external .git submodule: neutralize only Kbuild's fatal $(error ...) line
-          KSU_VER="$KSU_VER" KSU_TAG="$KSU_TAG" python3 - <<'PYEOF'
+
+          # Hook drivers/kernelsu into common/drivers/Kconfig (before final endmenu) and Makefile
+          if ! grep -q 'drivers/kernelsu/Kconfig' common/drivers/Kconfig; then
+            tac common/drivers/Kconfig               | sed '0,/^endmenu/s//endmenu
+source "drivers\/kernelsu\/Kconfig"
+/'               | tac > common/drivers/Kconfig.new
+            mv common/drivers/Kconfig.new common/drivers/Kconfig
+          fi
+          grep -q 'kernelsu/' common/drivers/Makefile ||             echo 'obj-$(CONFIG_KSU) += kernelsu/' >> common/drivers/Makefile
+
+          # Hardcode KSU_VERSION in Kbuild for Kleaf's git-less sandbox
+          KSU_VER="$KSU_VER" python3 - <<'PYKSU'
           import os, re
           from pathlib import Path
-
           kb = Path("common/drivers/kernelsu/Kbuild")
-          src = kb.read_text(encoding="utf-8")
-          ver = os.environ["KSU_VER"]
-          tag = os.environ["KSU_TAG"]
-
-          pat = re.compile(r'\$\(error[^\n]*(?:submodule|BakaSU)[^\n]*\)', re.IGNORECASE)
-          patched, count = pat.subn(
-           f"$(info -- Kleaf build: bypassed submodule check, KSU_VER={ver} ({tag}))",
-           src,
-          )
-          if count == 0:
-           print("ERROR: no matching $(error ...) line found; Kbuild lines 50-95:")
-           for i, line in enumerate(src.splitlines(), 1):
-               if 50 <= i <= 95:
-                   print(f"{i}: {line}")
-           raise SystemExit(1)
-
-          kb.write_text(patched, encoding="utf-8")
-          print(f"Patched {count} fatal $(error ...) line(s) in Kbuild.")
-          for i, line in enumerate(patched.splitlines(), 1):
-           if any(k in line for k in ("KSU_SRC", "KSU_VERSION", "submodule", "$(error")):
-               print(f"{i}: {line}")
-          PYEOF
-          # Hardcode KSU_VERSION and KSU_VERSION_FULL for git-less Kleaf sandbox
-          KSU_VER="${KSU_VER:-}" KSU_TAG="${KSU_TAG:-}" python3 - <<'PYFIX'
-          import os, re
-          from pathlib import Path
-
-          kb = Path.home() / "kernel/common/drivers/kernelsu/Kbuild"
-          assert kb.exists(), f"Missing {kb}"
           s = kb.read_text(encoding="utf-8")
-
-          ver = os.environ.get("KSU_VER", "").strip()
-          if not ver.isdigit() or int(ver) < 10000:
-              ver = "32000"
-
-          raw_tag = os.environ.get("KSU_TAG", "").strip()
-          if not raw_tag or raw_tag.lower() in ("unknown", "dirty"):
-              m_ver = re.search(r"v\d+\.\d+\.\d+", s)
-              raw_tag = m_ver.group(0) if m_ver else "v4.1.0"
-          ver_full = f"{raw_tag}-Zenith"
-
-          # 1. Force numeric KSU_VERSION
+          ver = os.environ["KSU_VER"]
           s = re.sub(r"-DKSU_VERSION=\$[({][^)}]+[)}]", f"-DKSU_VERSION={ver}", s)
-          s = re.sub(
-              r"^([ \t]*\$\(info -- BakaSU version code:)",
-              f"KSU_VERSION := {ver}\n\\g<1>",
-              s,
-              count=1,
-              flags=re.M,
-          )
-          if f"-DKSU_VERSION={ver}" not in s:
-              s += f"\nKSU_VERSION := {ver}\nccflags-y += -DKSU_VERSION={ver}\n"
-
-          # 2. Force clean version name (removes -unknown-dirty in git-less Kleaf sandbox)
-          target_vars = {"KSU_VERSION_FULL"}
-          for pat in (
-              r"\$\(info -- BakaSU version name:[ \t]*\$\(([A-Za-z0-9_]+)\)\)",
-              r"-DKSU_VERSION_FULL=[^$\s]*\$\(([A-Za-z0-9_]+)\)[^\s]*",
-          ):
-              for match in re.finditer(pat, s):
-                  target_vars.add(match.group(1))
-
-          replaced = 0
-          for var in sorted(target_vars):
-              s, n = re.subn(
-                  rf"^([ \t]*){var}[ \t]*[:?+]?=.*$",
-                  f"\\g<1>{var} := {ver_full}",
-                  s,
-                  flags=re.M,
-              )
-              replaced += n
-
-          s = re.sub(
-              r"^([ \t]*\$\(info -- BakaSU version name:)",
-              "".join(f"{var} := {ver_full}\n" for var in sorted(target_vars)) + r"\g<1>",
-              s,
-              count=1,
-              flags=re.M,
-          )
-
+          if f"KSU_VERSION := {ver}" not in s:
+              s = f"KSU_VERSION := {ver}
+" + s
           kb.write_text(s, encoding="utf-8")
-          print(f"Forced KSU_VERSION={ver}, version_name={ver_full} (vars={sorted(target_vars)}, replaced={replaced})")
-          for line in s.splitlines():
-              if "KSU_VERSION" in line or "BakaSU version" in line:
-                  print("  ", line)
-          PYFIX
-          echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
+          print(f"Patched Kbuild with KSU_VERSION={ver}")
+          PYKSU
+
+          # 4. Copy SUSFS sources and patch GKI 6.6 kernel tree
+          cp -v susfs4ksu/kernel_patches/fs/* common/fs/
+          cp -v susfs4ksu/kernel_patches/include/linux/* common/include/linux/
+          cp susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch common/
+          (
+            cd common
+            patch -p1 -F 3 < 50_add_susfs_in_gki-android15-6.6.patch
+            rm -f 50_add_susfs_in_gki-android15-6.6.patch
+          )
+
+          # 5. Enable KernelSU + SUSFS in gki_defconfig
+          cat << 'EOF' >> common/arch/arm64/configs/gki_defconfig
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          EOF
 
       - name: Add Baseband-guard
         if: ${{ inputs.image_run_id == '' && inputs.baseband_guard }}
@@ -292,7 +261,8 @@ jobs:
             && echo "Short version string: OK" || echo "::warning::version string is not short"
           echo "=== Zenith features in Image ==="
           strings dist/Image | grep -E 'Zenith: |oplusVersion' | sort -u || true
-          strings dist/Image | grep -qiE 'KernelSU|BakaSU' && echo "BakaSU: built in" || echo "BakaSU: not found"
+          strings dist/Image | grep -qiE 'KernelSU' && echo "KernelSU: built in" || echo "KernelSU: not found"
+          strings dist/Image | grep -qiE 'susfs' && echo "SUSFS: built in" || echo "SUSFS: not found"
           df -h ~
 
       - name: "Repack only: get Image from run ${{ inputs.image_run_id }}"
