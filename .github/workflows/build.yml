@@ -124,29 +124,21 @@ jobs:
           grep -m3 -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
           df -h ~
 
-      - name: Add KernelSU + SUSFS
+      - name: Add KernelSU
         if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu' }}
         run: |
           set -euo pipefail
           cd ~/kernel
 
-          # 1. Full clone of tiann/KernelSU (needed for real commit count) + SUSFS (gki-android15-6.6)
-          rm -rf KernelSU susfs4ksu common/drivers/kernelsu
+          # 1. Full clone of official tiann/KernelSU (needed for real commit count)
+          rm -rf KernelSU common/drivers/kernelsu
           git clone https://github.com/tiann/KernelSU.git KernelSU
-          git clone --depth=1 -b gki-android15-6.6 https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
 
           KSU_GIT_COUNT=$(git -C KernelSU rev-list --count HEAD)
           KSU_VER=$(( 10000 + KSU_GIT_COUNT + 200 ))
           echo "KernelSU git count: $KSU_GIT_COUNT -> KSU_VERSION: $KSU_VER"
 
-          # 2. Patch KernelSU for SUSFS BEFORE copying into common/drivers/kernelsu
-          cp susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch KernelSU/
-          (
-            cd KernelSU
-            patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch
-          )
-
-          # 3. Copy dereferenced KernelSU/kernel into common/drivers/kernelsu (Kleaf forbids external symlinks)
+          # 2. Copy dereferenced KernelSU/kernel into common/drivers/kernelsu (Kleaf forbids external symlinks)
           cp -rL KernelSU/kernel common/drivers/kernelsu
           rm -rf common/drivers/kernelsu/.git
           test -f common/drivers/kernelsu/Kbuild
@@ -154,16 +146,17 @@ jobs:
             echo "Symlinks left in kernelsu:"; find common/drivers/kernelsu -type l; exit 1
           fi
 
-          # Hook drivers/kernelsu into common/drivers/Kconfig (before final endmenu) and Makefile
+          # 3. Hook drivers/kernelsu into common/drivers/Kconfig (before final endmenu) and Makefile
           if ! grep -q 'drivers/kernelsu/Kconfig' common/drivers/Kconfig; then
-            tac common/drivers/Kconfig               | sed '0,/^endmenu/s//endmenu
-source "drivers\/kernelsu\/Kconfig"
-/'               | tac > common/drivers/Kconfig.new
+            tac common/drivers/Kconfig \
+              | sed '0,/^endmenu/s//endmenu\nsource "drivers\/kernelsu\/Kconfig"\n/' \
+              | tac > common/drivers/Kconfig.new
             mv common/drivers/Kconfig.new common/drivers/Kconfig
           fi
-          grep -q 'kernelsu/' common/drivers/Makefile ||             echo 'obj-$(CONFIG_KSU) += kernelsu/' >> common/drivers/Makefile
+          grep -q 'kernelsu/' common/drivers/Makefile || \
+            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> common/drivers/Makefile
 
-          # Hardcode KSU_VERSION in Kbuild for Kleaf's git-less sandbox
+          # 4. Hardcode KSU_VERSION in Kbuild for Kleaf's git-less sandbox
           KSU_VER="$KSU_VER" python3 - <<'PYKSU'
           import os, re
           from pathlib import Path
@@ -172,39 +165,13 @@ source "drivers\/kernelsu\/Kconfig"
           ver = os.environ["KSU_VER"]
           s = re.sub(r"-DKSU_VERSION=\$[({][^)}]+[)}]", f"-DKSU_VERSION={ver}", s)
           if f"KSU_VERSION := {ver}" not in s:
-              s = f"KSU_VERSION := {ver}
-" + s
+              s = f"KSU_VERSION := {ver}" + chr(10) + s
           kb.write_text(s, encoding="utf-8")
           print(f"Patched Kbuild with KSU_VERSION={ver}")
           PYKSU
 
-          # 4. Copy SUSFS sources and patch GKI 6.6 kernel tree
-          cp -v susfs4ksu/kernel_patches/fs/* common/fs/
-          cp -v susfs4ksu/kernel_patches/include/linux/* common/include/linux/
-          cp susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch common/
-          (
-            cd common
-            patch -p1 -F 3 < 50_add_susfs_in_gki-android15-6.6.patch
-            rm -f 50_add_susfs_in_gki-android15-6.6.patch
-          )
-
-          # 5. Enable KernelSU + SUSFS in gki_defconfig
-          cat << 'EOF' >> common/arch/arm64/configs/gki_defconfig
-          CONFIG_KSU=y
-          CONFIG_KSU_SUSFS=y
-          CONFIG_KSU_SUSFS_SUS_PATH=y
-          CONFIG_KSU_SUSFS_SUS_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SUS_KSTAT=y
-          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-          CONFIG_KSU_SUSFS_ENABLE_LOG=y
-          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-          EOF
+          # 5. Enable KernelSU in gki_defconfig
+          echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
 
       - name: Add Baseband-guard
         if: ${{ inputs.image_run_id == '' && inputs.baseband_guard }}
@@ -262,7 +229,6 @@ source "drivers\/kernelsu\/Kconfig"
           echo "=== Zenith features in Image ==="
           strings dist/Image | grep -E 'Zenith: |oplusVersion' | sort -u || true
           strings dist/Image | grep -qiE 'KernelSU' && echo "KernelSU: built in" || echo "KernelSU: not found"
-          strings dist/Image | grep -qiE 'susfs' && echo "SUSFS: built in" || echo "SUSFS: not found"
           df -h ~
 
       - name: "Repack only: get Image from run ${{ inputs.image_run_id }}"
