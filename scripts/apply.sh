@@ -52,13 +52,12 @@ if [ "$POWER" = "y" ]; then
 
 	# Default fq_codel (for BBR pacing), zero-overhead KFENCE, and drop unused tests/BFQ (KMI-safe)
 	sed -i -e '/CONFIG_NET_SCH_DEFAULT/d' -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
-		-e '/CONFIG_PAGE_OWNER/d' -e '/CONFIG_WQ_POWER_EFFICIENT_DEFAULT/d' -e '/CONFIG_RCU_LAZY/d' -e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
+		-e '/CONFIG_WQ_POWER_EFFICIENT_DEFAULT/d' -e '/CONFIG_RCU_LAZY/d' -e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
 		-e '/CONFIG_NET_SELFTESTS/d' -e '/CONFIG_UAPI_HEADER_TEST/d'  "$DEFCONFIG"
 	{
 		echo "CONFIG_NET_SCH_DEFAULT=y"
 		echo "CONFIG_DEFAULT_FQ_CODEL=y"
 		echo "# CONFIG_DEFAULT_PFIFO_FAST is not set"
-		echo "# CONFIG_PAGE_OWNER is not set"
             echo "CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y"
             echo "CONFIG_RCU_LAZY=y"
             echo "# CONFIG_RCU_LAZY_DEFAULT_OFF is not set"
