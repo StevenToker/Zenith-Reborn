@@ -1,0 +1,63 @@
+From 6ebd45f3de04a604e7c437bdd7b1375b485132de Mon Sep 17 00:00:00 2001
+From: Taeyang Lee <0wn@theori.io>
+Date: Thu, 22 Oct 2026 10:09:03 -0400
+Subject: [PATCH] UPSTREAM: tracing: Keep the predicate limit separate from
+ program capacity
+
+[ Upstream commit 803aa6fc2dbea25ab9d3ed19eca1c96d0ab17445 ]
+
+predicate_parse() adds two to nr_preds to reserve the terminal TRUE
+and FALSE entries. It also uses that increased value as the limit for
+parsed predicates. If the initial count is smaller than the number
+actually parsed, the program can fill the allocation and subsequent
+accesses can go past its end.
+
+Keep nr_preds as the predicate limit and use a separate value for the
+allocation size. This leaves space for both terminal entries and a
+zeroed entry when parsing stops at the limit.
+
+Bug: 574782712
+Cc: stable@vger.kernel.org
+Fixes: 39f7c41c908b ("tracing/filters: Enable filtering a cpumask field by another cpumask")
+Link: https://patch.msgid.link/atELCd1XjKVhrkFL@Taeyangs-MacBook-Pro.local
+Signed-off-by: Taeyang Lee <0wn@theori.io>
+Signed-off-by: Steven Rostedt <rostedt@goodmis.org>
+[ sashal: Adapted kzalloc_objs() allocation to kcalloc(). ]
+Signed-off-by: Sasha Levin <sashal@kernel.org>
+(cherry picked from commit f4fcbae8b27350565026807e77c96541d9e7a349)
+Signed-off-by: Lee Jones <joneslee@google.com>
+Change-Id: I75fa775d5410a65492580ac1f60ec001565e6b27
+Signed-off-by: Lee Jones <joneslee@google.com>
+---
+ kernel/trace/trace_events_filter.c | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/kernel/trace/trace_events_filter.c b/kernel/trace/trace_events_filter.c
+index f50c2ad43f3d..58d10a1f3d2e 100644
+--- a/kernel/trace/trace_events_filter.c
++++ b/kernel/trace/trace_events_filter.c
+@@ -482,18 +482,17 @@ predicate_parse(const char *str, int nr_parens, int nr_preds,
+ 	int len;
+ 	int N = 0;
+ 	int i;
+-
+-	nr_preds += 2; /* For TRUE and FALSE */
++	int nr_preds_alloc = nr_preds + 2; /* For TRUE and FALSE */
+ 
+ 	op_stack = kmalloc_array(nr_parens, sizeof(*op_stack), GFP_KERNEL);
+ 	if (!op_stack)
+ 		return ERR_PTR(-ENOMEM);
+-	prog_stack = kcalloc(nr_preds, sizeof(*prog_stack), GFP_KERNEL);
++	prog_stack = kcalloc(nr_preds_alloc, sizeof(*prog_stack), GFP_KERNEL);
+ 	if (!prog_stack) {
+ 		parse_error(pe, -ENOMEM, 0);
+ 		goto out_free;
+ 	}
+-	inverts = kmalloc_array(nr_preds, sizeof(*inverts), GFP_KERNEL);
++	inverts = kmalloc_array(nr_preds_alloc, sizeof(*inverts), GFP_KERNEL);
+ 	if (!inverts) {
+ 		parse_error(pe, -ENOMEM, 0);
+ 		goto out_free;
+-- 
+2.54.0
+

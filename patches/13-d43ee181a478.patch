@@ -1,0 +1,87 @@
+From d43ee181a4786b9f7d3b6460065c0442040f4cda Mon Sep 17 00:00:00 2001
+From: Suren Baghdasaryan <surenb@google.com>
+Date: Sun, 22 Mar 2026 00:08:43 -0700
+Subject: [PATCH] BACKPORT: FROMGIT: mm/vmscan: prevent MGLRU reclaim from
+ pinning address space
+
+When shrinking lruvec, MGLRU pins address space before walking it.  This
+is excessive since all it needs for walking the page range is a stable
+mm_struct to be able to take and release mmap_read_lock and a stable
+mm->mm_mt tree to walk.  This address space pinning results in delays when
+releasing the memory of a dying process.  This also prevents mm reapers
+(both in-kernel oom-reaper and userspace process_mrelease()) from doing
+their job during MGLRU scan because they check task_will_free_mem() which
+will yield negative result due to the elevated mm->mm_users.
+
+This affects the system in the sense that if the MM of the killed
+process is being reclaimed by kswapd then reapers won't be able to reap
+it.  Even the process itself (which might have higher-priority than
+kswapd) will not free its memory until kswapd drops the last reference.
+IOW, we delay freeing the memory because kswapd is reclaiming it.  In
+Android the visible result for us is that process_mrelease() (userspace
+reaper) skips MM in such cases and we see process memory not released
+for an unusually long time (secs).
+
+Replace unnecessary address space pinning with mm_struct pinning by
+replacing mmget/mmput with mmgrab/mmdrop calls.  mm_mt is contained within
+mm_struct itself, therefore it won't be freed as long as mm_struct is
+stable and it won't change during the walk because mmap_read_lock is being
+held.
+
+Link: https://lkml.kernel.org/r/20260322070843.941997-1-surenb@google.com
+Fixes: bd74fdaea146 ("mm: multi-gen LRU: support page table walks")
+Signed-off-by: Suren Baghdasaryan <surenb@google.com>
+Reviewed-by: Lorenzo Stoakes (Oracle) <ljs@kernel.org>
+Cc: Axel Rasmussen <axelrasmussen@google.com>
+Cc: David Hildenbrand <david@kernel.org>
+Cc: Johannes Weiner <hannes@cmpxchg.org>
+Cc: Liam Howlett <liam.howlett@oracle.com>
+Cc: Matthew Wilcox (Oracle) <willy@infradead.org>
+Cc: Michal Hocko <mhocko@kernel.org>
+Cc: Qi Zheng <zhengqi.arch@bytedance.com>
+Cc: Shakeel Butt <shakeel.butt@linux.dev>
+Cc: Suren Baghdasaryan <surenb@google.com>
+Cc: Wei Xu <weixugc@google.com>
+Cc: Yuanchu Xie <yuanchu@google.com>
+Cc: Yu Zhao <yuzhao@google.com>
+Cc: Kalesh Singh <kaleshsingh@google.com>
+Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
+
+(cherry picked from commit 39d17eab0b4db92dee7a1609480b6c7eb238d6f6
+https: //git.kernel.org/pub/scm/linux/kernel/git/akpm/mm.git mm-unstable)
+[surenb: minor adjustments due to the difference in 6.6 kernel]
+
+Bug: 486894305
+Change-Id: I32e6eb861c87224ad5619359bc1ac0089270bb2b
+Signed-off-by: Suren Baghdasaryan <surenb@google.com>
+---
+ mm/vmscan.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 5f89dfe39385..9826eb3a586a 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -3759,7 +3759,9 @@ static bool should_skip_mm(struct mm_struct *mm, struct lru_gen_mm_walk *walk)
+ 	if (size < MIN_LRU_BATCH)
+ 		return true;
+ 
+-	return !mmget_not_zero(mm);
++	mmgrab(mm);
++
++	return false;
+ }
+ 
+ static bool iterate_mm_list(struct lruvec *lruvec, struct lru_gen_mm_walk *walk,
+@@ -3823,7 +3825,7 @@ static bool iterate_mm_list(struct lruvec *lruvec, struct lru_gen_mm_walk *walk,
+ 		reset_bloom_filter(lruvec, walk->max_seq + 1);
+ 
+ 	if (*iter)
+-		mmput_async(*iter);
++		mmdrop(*iter);
+ 
+ 	*iter = mm;
+ 
+-- 
+2.54.0
+

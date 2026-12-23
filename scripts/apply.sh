@@ -130,3 +130,19 @@ EOF
 fi
 
 echo "==> Zenith: done"
+
+# Apply KMI-safe upstream 6.6 battery, stability & security patches
+if [ -d "$RH/patches" ]; then
+        echo "==> Zenith: applying KMI-safe upstream patches"
+        for p in "$RH"/patches/*.patch; do
+                [ -f "$p" ] || continue
+                if git -C "$COMMON" apply --reverse --check "$p" 2>/dev/null; then
+                        echo "    [skip - already in 6.6.118] $(basename "$p")"
+                elif git -C "$COMMON" apply --check "$p" 2>/dev/null; then
+                        git -C "$COMMON" apply "$p"
+                        echo "    [applied] $(basename "$p")"
+                else
+                        echo "    [skip - context conflict] $(basename "$p")"
+                fi
+        done
+fi

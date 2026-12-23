@@ -1,0 +1,37 @@
+From c906c9d81fdfa6f59071f4047719ef8c5aeae409 Mon Sep 17 00:00:00 2001
+From: Lai Jiangshan <jiangshan.ljs@antgroup.com>
+Date: Fri, 21 Nov 2025 22:57:15 +0800
+Subject: [PATCH] workqueue: Only assign rescuer work when really needed
+
+[ Upstream commit 7b05c90b3302cf3d830dfa6f8961376bcaf43b94 ]
+
+If the pwq does not need rescue (normal workers have been created or
+become available), the rescuer can immediately move on to other stalled
+pwqs.
+
+Signed-off-by: Lai Jiangshan <jiangshan.ljs@antgroup.com>
+Signed-off-by: Tejun Heo <tj@kernel.org>
+Stable-dep-of: e5a30c303b07 ("workqueue: Process rescuer work items one-by-one using a cursor")
+Signed-off-by: Sasha Levin <sashal@kernel.org>
+---
+ kernel/workqueue.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/kernel/workqueue.c b/kernel/workqueue.c
+index 9127d74643fe..181f97d70296 100644
+--- a/kernel/workqueue.c
++++ b/kernel/workqueue.c
+@@ -2813,6 +2813,10 @@ static bool assign_rescuer_work(struct pool_workqueue *pwq, struct worker *rescu
+ 	struct worker_pool *pool = pwq->pool;
+ 	struct work_struct *work, *n;
+ 
++	/* need rescue? */
++	if (!pwq->nr_active || !need_to_create_worker(pool))
++		return false;
++
+ 	/*
+ 	 * Slurp in all works issued via this workqueue and
+ 	 * process'em.
+-- 
+2.54.0
+
