@@ -140,6 +140,9 @@ jobs:
 
           # 2. Copy dereferenced KernelSU/kernel into common/drivers/kernelsu (Kleaf forbids external symlinks)
           cp -rL KernelSU/kernel common/drivers/kernelsu
+          # Point BakaSU Kbuild to the absolute cloned repo path for Bazel/Kleaf
+          sed -i -E "s|^([[:space:]]*KSU_SRC[[:space:]]*[:?]?=).*|\1 $PWD/KernelSU/kernel|" common/drivers/kernelsu/Kbuild
+          grep -n 'KSU_SRC' common/drivers/kernelsu/Kbuild | head -n 5
           rm -rf common/drivers/kernelsu/.git
           test -f common/drivers/kernelsu/Kbuild
           if find common/drivers/kernelsu -type l | grep -q .; then
