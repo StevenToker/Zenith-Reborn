@@ -71,13 +71,14 @@ if [ "$POWER" = "y" ]; then
 
 	# Default fq_codel (for BBR pacing), zero-overhead KFENCE, and drop unused tests/BFQ (KMI-safe)
 	sed -i -e '/CONFIG_NET_SCH_DEFAULT/d' -e '/CONFIG_DEFAULT_FQ_CODEL/d' -e '/CONFIG_DEFAULT_PFIFO_FAST/d' \
-		-e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
+		-e '/CONFIG_PAGE_OWNER/d' -e '/CONFIG_KFENCE_SAMPLE_INTERVAL/d' \
 		-e '/CONFIG_NET_SELFTESTS/d' -e '/CONFIG_UAPI_HEADER_TEST/d'  "$DEFCONFIG"
 	{
 		echo "CONFIG_NET_SCH_DEFAULT=y"
 		echo "CONFIG_DEFAULT_FQ_CODEL=y"
 		echo "# CONFIG_DEFAULT_PFIFO_FAST is not set"
-		echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0"
+		echo "# CONFIG_PAGE_OWNER is not set"
+            echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0"
 		echo "# CONFIG_NET_SELFTESTS is not set"
 		echo "# CONFIG_UAPI_HEADER_TEST is not set"
 	} >> "$DEFCONFIG"
@@ -85,7 +86,7 @@ if [ "$POWER" = "y" ]; then
 	# EEVDF: tighten base slice and normalized base slice from 700us (~2.8ms) to 500us (~2.0ms on 8 cores)
 	FAIR="$COMMON/kernel/sched/fair.c"
 	if grep -qE 'sysctl_sched_base_slice[[:space:]]*=[[:space:]]*[0-9]+ULL;' "$FAIR"; then
-		sed -i -E 's/(sysctl_sched_base_slice[[:space:]]*=[[:space:]]*)[0-9]+ULL;/\1500000ULL;/g' "$FAIR"
+		echo "==> Zenith: keeping stock EEVDF base_slice for battery life"
 		grep -n 'sysctl_sched_base_slice' "$FAIR" | head -n 3
 	else
 		echo "==> Zenith: sysctl_sched_base_slice pattern not found (skipping)"

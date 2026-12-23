@@ -124,15 +124,15 @@ jobs:
           grep -m3 -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
           df -h ~
 
-      - name: Add KernelSU
+      - name: Add BakaSU
         if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu' }}
         run: |
           set -euo pipefail
           cd ~/kernel
 
-          # 1. Full clone of official tiann/KernelSU (needed for real commit count)
+          # 1. Full clone of Baka-SU/BakaSU (needed for real commit count)
           rm -rf KernelSU common/drivers/kernelsu
-          git clone https://github.com/tiann/KernelSU.git KernelSU
+          git clone https://github.com/Baka-SU/BakaSU.git KernelSU
 
           KSU_GIT_COUNT=$(git -C KernelSU rev-list --count HEAD)
           KSU_VER=$(( 10000 + KSU_GIT_COUNT + 200 ))
