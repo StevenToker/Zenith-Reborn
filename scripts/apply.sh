@@ -13,21 +13,6 @@ POWER="${6:-y}"
 
 DEFCONFIG="$COMMON/arch/arm64/configs/gki_defconfig"
 
-echo "==> Zenith: copying drivers and headers"
-mkdir -p "$COMMON/drivers/zenith" "$COMMON/include/soc/oplus/boot"
-cp -v "$RH"/drivers/zenith/* "$COMMON/drivers/zenith/"
-cp -v "$RH"/include/soc/oplus/boot/* "$COMMON/include/soc/oplus/boot/"
-
-echo "==> Zenith: hooking Kconfig and Makefile"
-if ! grep -q 'drivers/zenith/Kconfig' "$COMMON/drivers/Kconfig"; then
-	# insert before the last "endmenu" of drivers/Kconfig
-	tac "$COMMON/drivers/Kconfig" \
-		| sed '0,/^endmenu/s//endmenu\nsource "drivers\/zenith\/Kconfig"\n/' \
-		| tac > "$COMMON/drivers/Kconfig.new"
-	mv "$COMMON/drivers/Kconfig.new" "$COMMON/drivers/Kconfig"
-fi
-grep -q 'zenith/' "$COMMON/drivers/Makefile" || echo 'obj-y += zenith/' >> "$COMMON/drivers/Makefile"
-tail -n 4 "$COMMON/drivers/Kconfig"
 
 echo "==> Zenith: defconfig"
 sed -i -e '/^CONFIG_LOCALVERSION=/d' -e '/CONFIG_LOCALVERSION_AUTO/d' \
@@ -39,10 +24,6 @@ sed -i -e '/^CONFIG_LOCALVERSION=/d' -e '/CONFIG_LOCALVERSION_AUTO/d' \
 	echo "# CONFIG_LOCALVERSION_AUTO is not set"
 	# Stock GKI modules on the phone are signed with Google's key, not ours.
 	echo "# CONFIG_MODULE_SIG_PROTECT is not set"
-	if [ "$OPLUS" = "y" ]; then
-		echo "CONFIG_ZENITH_OPLUS_COMPAT=y"
-		echo "CONFIG_ZENITH_OPLUS_PROJECT=$OPLUS_PROJECT"
-	fi
 } >> "$DEFCONFIG"
 grep -n -E 'LOCALVERSION|ZENITH|MODULE_SIG_PROTECT' "$DEFCONFIG"
 
