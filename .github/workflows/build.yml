@@ -86,7 +86,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git python3 python-is-python3 curl zip unzip bc bison flex \
-            libssl-dev libelf-dev cpio rsync lz4
+            libssl-dev libelf-dev cpio rsync lz4 patch
           mkdir -p ~/bin
           curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
           chmod a+x ~/bin/repo
@@ -183,23 +183,50 @@ jobs:
           cd ~/kernel
           SUSFS_URL="https://gitlab.com/simonpunk/susfs4ksu.git"
           rm -rf susfs4ksu
-          git ls-remote --heads "$SUSFS_URL" | head -n 30
-          if GIT_TERMINAL_PROMPT=0 git clone --depth=1 -b gki-android15-6.6 "$SUSFS_URL" susfs4ksu; then
-            echo "Cloned susfs4ksu branch: gki-android15-6.6"
-          else
-            echo "Branch gki-android15-6.6 not found; cloning default branch for inspection"
-            GIT_TERMINAL_PROMPT=0 git clone --depth=1 "$SUSFS_URL" susfs4ksu
+          GIT_TERMINAL_PROMPT=0 git clone --depth=1 -b gki-android15-6.6 "$SUSFS_URL" susfs4ksu
+          echo "=== susfs4ksu HEAD ==="
+          git -C susfs4ksu log -1 --oneline
+
+          cp -rL susfs4ksu/kernel_patches/fs/* common/fs/
+          cp -rL susfs4ksu/kernel_patches/include/linux/* common/include/linux/
+
+          PATCH="$PWD/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch"
+          test -f "$PATCH" || { echo "ERROR: missing $PATCH"; exit 1; }
+          echo "Applying patch: $PATCH"
+          if ! (cd common && patch -p1 -F 3 --no-backup-if-mismatch < "$PATCH"); then
+            echo "ERROR: SUSFS patch rejected on 6.6.143:"
+            for r in $(find common -name '*.rej' | sort); do
+              echo "=== $r ==="
+              cat "$r"
+            done
+            exit 1
           fi
-          find susfs4ksu/kernel_patches -maxdepth 3 -type f | sort
-          cp -rL susfs4ksu/kernel_patches/fs/* common/fs/ 2>/dev/null || true
-          cp -rL susfs4ksu/kernel_patches/include/linux/* common/include/linux/ 2>/dev/null || true
-          PATCH=$(find susfs4ksu/kernel_patches -name '*susfs*gki-android15-6.6*.patch' | head -n 1)
-          test -n "$PATCH" && git -C common apply --whitespace=nowarn "$PATCH" || echo "SUSFS patch already in tree or named differently"
-          # Keep BakaSU/SUSFS hook modes mutually exclusive with tracepoint hooks
-          sed -i '/CONFIG_KSU_TRACEPOINT_HOOK/d' common/arch/arm64/configs/gki_defconfig
+
+          echo "=== Pre-Kleaf BakaSU inline hook verification (all 8 hooks) ==="
+          check_hook() {
+            local sym="$1" file="$2"
+            if grep -q "$sym" "common/$file"; then
+              echo "  [OK] $sym in $file"
+            else
+              echo "  [MISSING] $sym in $file"
+              exit 1
+            fi
+          }
+          check_hook ksu_handle_setresuid kernel/sys.c
+          check_hook ksu_handle_execveat fs/exec.c
+          check_hook ksu_handle_faccessat fs/open.c
+          check_hook ksu_handle_sys_read fs/read_write.c
+          check_hook ksu_handle_stat fs/stat.c
+          check_hook ksu_handle_vfs_fstat fs/stat.c
+          check_hook ksu_handle_sys_reboot kernel/reboot.c
+          check_hook ksu_handle_input_handle_event drivers/input/input.c
+
+          # Enable native BakaSU SUSFS options (mutually exclusive with tracepoint/manual hooks)
+          sed -i -e '/CONFIG_KSU_TRACEPOINT_HOOK/d' -e '/CONFIG_KSU_MANUAL_HOOK/d' common/arch/arm64/configs/gki_defconfig
           {
+            echo "# CONFIG_KSU_TRACEPOINT_HOOK is not set"
+            echo "# CONFIG_KSU_MANUAL_HOOK is not set"
             echo "CONFIG_KSU_SUSFS=y"
-            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y"
             echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
             echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
             echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
@@ -207,11 +234,12 @@ jobs:
             echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
             echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
             echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
+            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
             echo "CONFIG_TMPFS_XATTR=y"
             echo "CONFIG_TMPFS_POSIX_ACL=y"
             echo "CONFIG_NET_SCH_CAKE=y"
           } >> common/arch/arm64/configs/gki_defconfig
-
       - name: Add Baseband-guard
         if: ${{ inputs.image_run_id == '' && inputs.baseband_guard }}
         run: |
