@@ -212,6 +212,11 @@ jobs:
           if "#include <linux/init.h>" not in s:
               s = "#include <linux/init.h>\n" + s
           s = s.replace(old, new, 1)
+          old_def_rel = 'strscpy(my_uname.release, utsname()->release, __NEW_UTS_LEN);'
+          old_def_ver = 'strscpy(my_uname.version, utsname()->version, __NEW_UTS_LEN);'
+          assert old_def_rel in s and old_def_ver in s, "Expected default uname branches not found in susfs.c"
+          s = s.replace(old_def_rel, 'strscpy(my_uname.release, "6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k", __NEW_UTS_LEN);', 1)
+          s = s.replace(old_def_ver, 'strscpy(my_uname.version, "#1 SMP PREEMPT Mon Jul 20 11:15:20 UTC 2026", __NEW_UTS_LEN);', 1)
           p.write_text(s, encoding="utf-8")
           print("Baked default OGKI uname spoof into common/fs/susfs.c")
           PYSUS
