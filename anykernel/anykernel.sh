@@ -64,8 +64,15 @@ if [ -f "$AKH/Image-$rh_ver" ]; then
   rm -f "$AKH"/Image-6.6.*;
   ui_print "Zenith kernel: $rh_ver";
 else
-  ui_print "Supported: $(cd "$AKH" && ls Image-6.6.* | sed 's/Image-//' | tr '\n' ' ')";
-  abort "This ROM ($rh_ver) is not supported yet. Nothing was flashed.";
+  up_img=$(ls "$AKH"/Image-6.6.* 2>/dev/null | head -n1);
+  if [ -n "$up_img" ]; then
+    up_ver=$(basename "$up_img" | sed 's/^Image-//');
+    mv -f "$up_img" "$AKH/Image";
+    rm -f "$AKH"/Image-6.6.*;
+    ui_print "Zenith upstream kernel: $up_ver (ROM modules: $rh_ver)";
+  else
+    abort "No 6.6.x Zenith Image found in zip. Nothing was flashed.";
+  fi;
 fi;
 
 # boot install: replace only the kernel Image, keep ramdisk and vendor modules
