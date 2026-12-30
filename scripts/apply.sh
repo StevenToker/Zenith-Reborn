@@ -146,9 +146,22 @@ if [ -d "$RH/patches" ]; then
         done
 fi
 
-# Match stock OS4.0.5.0.XPLCNXM build timestamp
-MKUTS="$COMMON/scripts/mkcompile_h"
-if [ -f "$MKUTS" ]; then
-        sed -i 's/^TIMESTAMP=.*/TIMESTAMP="Mon Jul 20 11:15:20 UTC 2026"/' "$MKUTS"
-        echo "==> Zenith: pinned UTS timestamp to stock OS4.0.5.0.XPLCNXM"
+
+# === KMI-safe Zenith-upstream memory & idle defaults ===
+if [ "$POWER" = "y" ]; then
+        VMSCAN="$COMMON/mm/vmscan.c"
+        if grep -q 'static unsigned long lru_gen_min_ttl __read_mostly;' "$VMSCAN"; then
+                sed -i 's/static unsigned long lru_gen_min_ttl __read_mostly;/static unsigned long lru_gen_min_ttl __read_mostly = HZ;/' "$VMSCAN"
+                echo "==> Zenith: MGLRU min_ttl_ms default set to 1000ms"
+        fi
+        COMPACT="$COMMON/mm/compaction.c"
+        if grep -q 'sysctl_compaction_proactiveness = 20;' "$COMPACT"; then
+                sed -i 's/sysctl_compaction_proactiveness = 20;/sysctl_compaction_proactiveness = 0;/' "$COMPACT"
+                echo "==> Zenith: compaction_proactiveness default set to 0"
+        fi
+        VMSTAT="$COMMON/mm/vmstat.c"
+        if grep -q 'sysctl_stat_interval __read_mostly = HZ;' "$VMSTAT"; then
+                sed -i 's/sysctl_stat_interval __read_mostly = HZ;/sysctl_stat_interval __read_mostly = 10 * HZ;/' "$VMSTAT"
+                echo "==> Zenith: vmstat stat_interval default set to 10s"
+        fi
 fi

@@ -6,7 +6,7 @@ on:
       kernel_name:
         description: "Name suffix shown in uname / About phone"
         required: true
-        default: "-android15-8-gb9cc6ec16bc8-abogki536571621-4k"
+        default: "-Zenith-v2.0"
         type: string
       root:
         description: "Root solution"
@@ -175,6 +175,33 @@ jobs:
 
           # 5. Enable KernelSU in gki_defconfig
           echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
+
+      - name: Add SUSFS (gki-android15-6.6)
+        if: ${{ inputs.image_run_id == '' && inputs.root == 'kernelsu' }}
+        run: |
+          set -euo pipefail
+          cd ~/kernel
+          rm -rf susfs4ksu && git clone --depth=1 -b gki-android15-6.6 https://github.com/simonpunk/susfs4ksu.git susfs4ksu
+          cp -rL susfs4ksu/kernel_patches/fs/* common/fs/ 2>/dev/null || true
+          cp -rL susfs4ksu/kernel_patches/include/linux/* common/include/linux/ 2>/dev/null || true
+          PATCH=$(find susfs4ksu/kernel_patches -name '*susfs*gki-android15-6.6*.patch' | head -n 1)
+          test -n "$PATCH" && git -C common apply --whitespace=nowarn "$PATCH" || echo "SUSFS patch already in tree or named differently"
+          # Keep BakaSU/SUSFS hook modes mutually exclusive with tracepoint hooks
+          sed -i '/CONFIG_KSU_TRACEPOINT_HOOK/d' common/arch/arm64/configs/gki_defconfig
+          {
+            echo "CONFIG_KSU_SUSFS=y"
+            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
+            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
+            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
+            echo "CONFIG_TMPFS_XATTR=y"
+            echo "CONFIG_TMPFS_POSIX_ACL=y"
+            echo "CONFIG_NET_SCH_CAKE=y"
+          } >> common/arch/arm64/configs/gki_defconfig
 
       - name: Add Baseband-guard
         if: ${{ inputs.image_run_id == '' && inputs.baseband_guard }}
