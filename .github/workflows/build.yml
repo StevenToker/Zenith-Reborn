@@ -39,7 +39,7 @@ on:
       gki_ref:
         description: "GKI release for common: a tag/ref, or sha:<commit> (default = stock 6.6.118 commit). Empty = latest android15-6.6-lts"
         required: false
-        default: "sha:0908354dac1b"
+        default: "android15-6.6-2026-10_r8"
         type: string
       release_tag:
         description: "Publish a GitHub Release with this tag (e.g. v1.2). Empty = no release"
