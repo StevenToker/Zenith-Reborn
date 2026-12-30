@@ -291,6 +291,35 @@ jobs:
           echo "CONFIG_BBG=y" >> common/arch/arm64/configs/gki_defconfig
 
 
+      - name: Apply Zenith upstream optimization patches
+        if: ${{ inputs.image_run_id == '' }}
+        run: |
+          set -euo pipefail
+          cd ~/kernel/common
+          PATCH_DIR="$GITHUB_WORKSPACE/zenith/patches/upstream"
+          for p in "$PATCH_DIR"/*.patch; do
+            echo "=== Applying $(basename "$p") ==="
+            if ! patch -p1 -F 3 --no-backup-if-mismatch < "$p"; then
+              echo "ERROR: Patch failed: $(basename "$p")"
+              for r in $(find . -name '*.rej' | sort); do
+                echo "=== $r ==="
+                cat "$r"
+              done
+              exit 1
+            fi
+          done
+
+          # Enable ADIOS I/O scheduler (set default if Kconfig option exists) and SCSI Fast Discard
+          DEF="arch/arm64/configs/gki_defconfig"
+          {
+            echo "CONFIG_MQ_IOSCHED_ADIOS=y"
+            grep -q 'config MQ_IOSCHED_DEFAULT_ADIOS' block/Kconfig.iosched && echo "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" || true
+            grep -q 'config DEFAULT_ADIOS' block/Kconfig.iosched && echo "CONFIG_DEFAULT_ADIOS=y" || true
+            grep -q 'config SCSI_DISCARD' drivers/scsi/Kconfig && echo "CONFIG_SCSI_DISCARD=y" || true
+            grep -q 'config SCSI_FASTDISCARD' drivers/scsi/Kconfig && echo "CONFIG_SCSI_FASTDISCARD=y" || true
+          } >> "$DEF"
+          tail -n 10 "$DEF"
+
       - name: Apply Zenith changes
         if: ${{ inputs.image_run_id == '' }}
         run: |
