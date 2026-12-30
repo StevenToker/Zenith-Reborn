@@ -190,6 +190,32 @@ jobs:
           cp -rL susfs4ksu/kernel_patches/fs/* common/fs/
           cp -rL susfs4ksu/kernel_patches/include/linux/* common/include/linux/
 
+          # Bake stock OS4.0.5.0.XPLCNXM OGKI uname spoof directly into susfs.c (active before /init, no boot script needed)
+          python3 - <<'PYSUS'
+          from pathlib import Path
+          p = Path("common/fs/susfs.c")
+          s = p.read_text(encoding="utf-8")
+          old = "static struct st_susfs_uname my_uname = {0};\nDEFINE_STATIC_KEY_FALSE(susfs_is_uname_spoof_buffer_set);"
+          new = (
+              'static struct st_susfs_uname my_uname = {\n'
+              '    .release = "6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k",\n'
+              '    .version = "#1 SMP PREEMPT Mon Jul 20 11:15:20 UTC 2026",\n'
+              '};\n'
+              'DEFINE_STATIC_KEY_FALSE(susfs_is_uname_spoof_buffer_set);\n'
+              'static int __init zenith_susfs_uname_init(void) {\n'
+              '    static_branch_enable(&susfs_is_uname_spoof_buffer_set);\n'
+              '    return 0;\n'
+              '}\n'
+              'late_initcall(zenith_susfs_uname_init);'
+          )
+          assert old in s, "Expected my_uname + static key block not found in common/fs/susfs.c"
+          if "#include <linux/init.h>" not in s:
+              s = "#include <linux/init.h>\n" + s
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Baked default OGKI uname spoof into common/fs/susfs.c")
+          PYSUS
+
           PATCH="$PWD/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch"
           test -f "$PATCH" || { echo "ERROR: missing $PATCH"; exit 1; }
           echo "Applying patch: $PATCH"
