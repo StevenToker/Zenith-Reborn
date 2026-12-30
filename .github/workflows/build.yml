@@ -181,7 +181,10 @@ jobs:
         run: |
           set -euo pipefail
           cd ~/kernel
-          rm -rf susfs4ksu && git clone --depth=1 -b gki-android15-6.6 https://github.com/simonpunk/susfs4ksu.git susfs4ksu
+          rm -rf susfs4ksu
+          GIT_TERMINAL_PROMPT=0 git clone --depth=1 -b gki-android15-6.6 https://github.com/simonpunk/susfs4ksu.git susfs4ksu \
+            || GIT_TERMINAL_PROMPT=0 git clone --depth=1 https://github.com/simonpunk/susfs4ksu.git susfs4ksu \
+            || { echo "ERROR: susfs4ksu clone failed (check upstream repo/branch)"; exit 1; }
           cp -rL susfs4ksu/kernel_patches/fs/* common/fs/ 2>/dev/null || true
           cp -rL susfs4ksu/kernel_patches/include/linux/* common/include/linux/ 2>/dev/null || true
           PATCH=$(find susfs4ksu/kernel_patches -name '*susfs*gki-android15-6.6*.patch' | head -n 1)
