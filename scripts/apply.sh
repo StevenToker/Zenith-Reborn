@@ -164,4 +164,10 @@ if [ "$POWER" = "y" ]; then
                 sed -i 's/sysctl_stat_interval __read_mostly = HZ;/sysctl_stat_interval __read_mostly = 10 * HZ;/' "$VMSTAT"
                 echo "==> Zenith: vmstat stat_interval default set to 10s"
         fi
+
+        FREEZE="$COMMON/kernel/power/process.c"
+        if grep -q 'freeze_timeout_msecs = 20 \* MSEC_PER_SEC;' "$FREEZE"; then
+                sed -i 's/freeze_timeout_msecs = 20 \* MSEC_PER_SEC;/freeze_timeout_msecs = 5 * MSEC_PER_SEC;/' "$FREEZE"
+                echo "==> Zenith: freezer timeout reduced from 20s to 5s"
+        fi
 fi
