@@ -6,7 +6,7 @@ on:
       kernel_name:
         description: "Name suffix shown in uname / About phone"
         required: true
-        default: "-android15-8-ge56cf6b09cca-ab15511674-4k"
+        default: "-android15-8-gb9cc6ec16bc8-abogki536571621-4k"
         type: string
       root:
         description: "Root solution"

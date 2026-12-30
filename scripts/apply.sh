@@ -145,3 +145,10 @@ if [ -d "$RH/patches" ]; then
                 fi
         done
 fi
+
+# Match stock OS4.0.5.0.XPLCNXM build timestamp
+MKUTS="$COMMON/scripts/mkcompile_h"
+if [ -f "$MKUTS" ]; then
+        sed -i 's/^TIMESTAMP=.*/TIMESTAMP="Mon Jul 20 11:15:20 UTC 2026"/' "$MKUTS"
+        echo "==> Zenith: pinned UTS timestamp to stock OS4.0.5.0.XPLCNXM"
+fi
