@@ -309,9 +309,6 @@ jobs:
             fi
           done
 
-          # Silence -Werror,-Wunused-variable left by 05_fair_6.6.patch in kernel/sched/fair.c
-          sed -i 's/struct sched_domain \*sd = env->sd;/__maybe_unused struct sched_domain *sd = env->sd;/g' kernel/sched/fair.c
-          grep -n 'struct sched_domain \*sd = env->sd;' kernel/sched/fair.c
 
           # Enable ADIOS I/O scheduler (set default if Kconfig option exists) and SCSI Fast Discard
           DEF="arch/arm64/configs/gki_defconfig"
