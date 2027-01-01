@@ -39,17 +39,17 @@ on:
       gki_ref:
         description: "GKI release for common: a tag/ref, or sha:<commit> (default = stock 6.6.118 commit). Empty = latest android15-6.6-lts"
         required: false
-        default: ""
+        default: "android15-6.6-2026-10_r8"
         type: string
       release_tag:
         description: "Publish a GitHub Release with this tag (e.g. v1.2). Empty = no release"
         required: false
-        default: ""
+        default: "android15-6.6-2026-10_r8"
         type: string
       image_run_id:
         description: "Repack only: run ID of an earlier build to reuse its Image (empty = full build)"
         required: false
-        default: ""
+        default: "android15-6.6-2026-10_r8"
         type: string
 
 env:
