@@ -171,3 +171,10 @@ if [ "$POWER" = "y" ]; then
                 echo "==> Zenith: freezer timeout reduced from 20s to 5s"
         fi
 fi
+
+# Dimensity 9500s (MT6991Z: 4x A720 + 3x X4 + 1x X925) KMI-safe pipeline tuning
+ARM64_MK="$(dirname "$(dirname "$DEFCONFIG")")/Makefile"
+if [ -f "$ARM64_MK" ] && ! grep -q "mtune=cortex-a720" "$ARM64_MK"; then
+    echo "==> Zenith: enabling -mtune=cortex-a720 for MT6991Z"
+    echo 'KBUILD_CFLAGS += $(call cc-option,-mtune=cortex-a720)' >> "$ARM64_MK"
+fi

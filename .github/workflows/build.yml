@@ -39,7 +39,7 @@ on:
       gki_ref:
         description: "GKI release for common: a tag/ref, or sha:<commit> (default = stock 6.6.118 commit). Empty = latest android15-6.6-lts"
         required: false
-        default: "android15-6.6-2026-10_r8"
+        default: ""
         type: string
       release_tag:
         description: "Publish a GitHub Release with this tag (e.g. v1.2). Empty = no release"
@@ -217,6 +217,21 @@ jobs:
           assert old_def_rel in s and old_def_ver in s, "Expected default uname branches not found in susfs.c"
           s = s.replace(old_def_rel, 'strscpy(my_uname.release, "6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k", __NEW_UTS_LEN);', 1)
           s = s.replace(old_def_ver, 'strscpy(my_uname.version, "#1 SMP PREEMPT Mon Jul 20 11:15:20 UTC 2026", __NEW_UTS_LEN);', 1)
+          # Show real Zenith kernel version to Bakasus manager while keeping 6.6.118 OGKI spoof for GMS/apps
+          import re as _re
+          _pat = _re.compile(r"(void susfs_spoof_uname\(struct new_utsname\*\s*tmp\)\s*\{\n\s*unsigned seq;\n)")
+          _rep = (
+              "#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_DISABLE_MANAGER)\n"
+              "extern bool is_manager(void);\n"
+              "#endif\n"
+              r"\1"
+              "#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_DISABLE_MANAGER)\n"
+              "\tif (is_manager())\n"
+              "\t\treturn;\n"
+              "#endif\n"
+          )
+          s, _n = _pat.subn(_rep, s, count=1)
+          assert _n == 1, "Expected susfs_spoof_uname() not found in common/fs/susfs.c"
           p.write_text(s, encoding="utf-8")
           print("Baked default OGKI uname spoof into common/fs/susfs.c")
           PYSUS
